@@ -169,11 +169,6 @@ impl NestClient {
         Ok(serde_json::from_value(envelope.data)?)
     }
 
-    fn post_unit<B: Serialize>(&self, path: &str, body: &B) -> AppResult<()> {
-        let _ = self.send_json(reqwest::Method::POST, path, body)?;
-        Ok(())
-    }
-
     fn put_unit<B: Serialize>(&self, path: &str, body: &B) -> AppResult<()> {
         let _ = self.send_json(reqwest::Method::PUT, path, body)?;
         Ok(())

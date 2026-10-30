@@ -42,6 +42,21 @@
   --color-method-item-hover: #f0f0f0;
   --color-scrollbar-thumb: rgba(0, 0, 0, 0.14);
   --color-scrollbar-thumb-hover: rgba(0, 0, 0, 0.26);
+
+  /*
+   * App stacking layers (siblings under .app-root / body).
+   * Keep local UI z-index races inside a layer — do not “win” by bumping past chrome/modals.
+   *   chrome  → titlebar (+ its in-tree menus)
+   *   body    → main workspace (content-top / sticky headers compete only here)
+   *   modal   → dialogs teleported to body
+   *   popover → menus teleported above modals (MenuSelect, MethodPicker, …)
+   *   toast   → transient notices
+   */
+  --z-app-body: 0;
+  --z-app-chrome: 1;
+  --z-modal: 1000;
+  --z-popover: 6000;
+  --z-toast: 7000;
 }
 
 :root[data-theme='dark'] {

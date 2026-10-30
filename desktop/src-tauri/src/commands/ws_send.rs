@@ -301,7 +301,7 @@ pub async fn ws_connect(
             },
         );
 
-        let mut close_reason = String::new();
+        let mut close_reason = String::from("Disconnected");
         let mut ping_tick = tokio::time::interval_at(
             tokio::time::Instant::now() + WS_PING_INTERVAL,
             WS_PING_INTERVAL,
@@ -343,7 +343,6 @@ pub async fn ws_connect(
                             );
                         }
                         Some(WsCmd::Close) | None => {
-                            close_reason = String::from("Disconnected");
                             let _ = write.close().await;
                             break;
                         }
@@ -396,11 +395,9 @@ pub async fn ws_connect(
                             let is_close = matches!(msg, Message::Close(_));
                             let (data, message_type) = message_payload(msg);
                             if is_close {
-                                close_reason = if data.is_empty() {
-                                    String::from("Disconnected")
-                                } else {
-                                    data
-                                };
+                                if !data.is_empty() {
+                                    close_reason = data;
+                                }
                                 break;
                             }
                             emit_event(
@@ -443,9 +440,6 @@ pub async fn ws_connect(
 
         if let Some(state) = app_reader.try_state::<WsHub>() {
             state.clear_if_present(&session_for_task);
-        }
-        if close_reason.is_empty() {
-            close_reason = String::from("Disconnected");
         }
         emit_event(
             &app_reader,

@@ -622,14 +622,14 @@ function applyTabToForm(tab: RequestTab, options?: { remount?: boolean; skipReve
     requestPaneTab: tab.requestPaneTab ?? 'body',
     responseScrollTop: tab.responseScrollTop ?? 0,
   }
-  // Remount only when explicitly requested. Default keep-alive avoids flashing
-  // method/url/name/folder/body while the editor tears down and remounts.
   if (options?.remount === true) {
     editorKey.value += 1
   }
-  // During bulk tab restore, reveal once at the end for the active tab.
   if (!restoringTabs && !options?.skipReveal && tab.interfaceId != null) {
-    void revealApiInTree(tab.interfaceId, { folderId: tab.folderId ?? folderId })
+    void revealApiInTree(tab.interfaceId, {
+      smooth: true,
+      folderId: tab.folderId ?? folderId,
+    })
   }
 }
 
@@ -917,10 +917,11 @@ function scrollApiRowIntoView(el: HTMLElement, animated: boolean) {
 
 async function revealApiInTree(
   apiId: number | null,
-  options?: { animated?: boolean; folderId?: number | null },
+  options?: { animated?: boolean; smooth?: boolean; folderId?: number | null },
 ) {
   if (apiId == null) return
   const animated = options?.animated === true
+  const smooth = animated || options?.smooth === true
   const folderId = options?.folderId
   if (animated) {
     await expandFoldersToApiAnimated(apiId, folderId)
@@ -935,7 +936,7 @@ async function revealApiInTree(
 
   // Let enter transition settle so layout height is final before measuring scroll.
   if (animated) await sleep(40)
-  scrollApiRowIntoView(el, animated)
+  scrollApiRowIntoView(el, smooth)
 
   if (!animated) return
   el.classList.remove('reveal-flash')
@@ -1236,7 +1237,7 @@ function onEditorStateChange() {
   refreshCurlText()
 }
 
-function activateTab(id: string) {
+function activateTab(id: string, options?: { skipReveal?: boolean }) {
   if (id === activeTabId.value) {
     void scrollTabIntoView(id)
     return
@@ -1244,7 +1245,7 @@ function activateTab(id: string) {
   persistActiveTab()
   activeTabId.value = id
   const tab = tabs.value.find((x) => x.id === id)
-  if (tab) applyTabToForm(tab)
+  if (tab) applyTabToForm(tab, { skipReveal: options?.skipReveal })
   void persistTabLayout()
   void nextTick().then(refreshCurlText)
 }
@@ -1888,10 +1889,12 @@ async function onSelectApi(id: number, options?: { restore?: boolean }) {
       ...((existing.detail as Record<string, unknown> | null) ?? {}),
       folder_id: row.folder_id,
     }
+    // Tree click already has the row in view — do not re-center the list.
+    // Tab-bar activateTab (without skipReveal) still scrolls to the API.
     if (existing.id !== activeTabId.value) {
-      activateTab(existing.id)
+      activateTab(existing.id, { skipReveal: true })
     } else if (!existing.dirty) {
-      applyTabToForm(existing)
+      applyTabToForm(existing, { skipReveal: true })
     }
     if (!options?.restore && !restoringTabs) void persistTabLayout()
     return
@@ -1936,7 +1939,7 @@ async function onSelectApi(id: number, options?: { restore?: boolean }) {
   }
   tabs.value.push(tab)
   activeTabId.value = tab.id
-  applyTabToForm(tab)
+  applyTabToForm(tab, { skipReveal: true })
   if (!options?.restore && !restoringTabs) void persistTabLayout()
 }
 </script>
@@ -2037,8 +2040,6 @@ async function onSelectApi(id: number, options?: { restore?: boolean }) {
   padding: 6px 8px 6px 10px;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-sidebar);
-  /* Above the work area so env/project picker menus are not covered by
-   * form-data's sticky header (z-index 50 inside the editor). */
   position: relative;
   z-index: 60;
 }

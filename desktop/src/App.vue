@@ -44,5 +44,8 @@ onMounted(async () => {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  /* Isolate workspace stacking so content-top / sticky z-index cannot cover titlebar menus. */
+  position: relative;
+  z-index: var(--z-app-body);
 }
 </style>

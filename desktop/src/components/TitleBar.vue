@@ -429,6 +429,9 @@ async function close() {
   color: var(--color-text);
   -webkit-app-region: drag;
   app-region: drag;
+  /* Above .app-body so workspace/avatar menus paint over the main chrome strip. */
+  position: relative;
+  z-index: var(--z-app-chrome);
 }
 
 /* Leave room for native macOS traffic lights (close / minimize / zoom). */
