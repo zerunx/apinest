@@ -259,7 +259,7 @@ onUnmounted(() => {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  z-index: 40;
+  z-index: 4000;
   width: 260px;
   padding: 8px;
   border-radius: 10px;

@@ -53,8 +53,8 @@ onBeforeUnmount(onUp)
   left: 0;
   right: 0;
   height: var(--param-table-head-height, 34px);
-  /* Above sticky form-data head (z-index: 4) so the drag line stays visible. */
-  z-index: 5;
+  /* Keep in sync with sticky form-data head (z-index: 50). */
+  z-index: 51;
   pointer-events: none;
 }
 

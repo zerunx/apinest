@@ -724,6 +724,19 @@
   align-items: stretch;
 }
 
+.interface-url-bar__url-wrap--locked {
+  cursor: not-allowed;
+}
+
+.interface-url-bar__url-wrap--locked .interface-url-bar__url {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.interface-url-bar__url-wrap--locked .interface-url-bar__url-highlight {
+  opacity: 0.72;
+}
+
 .interface-url-bar__url-highlight {
   position: absolute;
   inset: 0;

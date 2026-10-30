@@ -75,6 +75,7 @@
             type="button"
             class="req-tab"
             :class="{ active: tab.id === activeTabId, dirty: tab.dirty }"
+            :data-tab-id="tab.id"
             :title="tab.interfaceId != null ? t('request.locateInTree') : undefined"
             @click="activateTab(tab.id)"
             @dblclick="onTabDblClick(tab, $event)"
@@ -1236,13 +1237,39 @@ function onEditorStateChange() {
 }
 
 function activateTab(id: string) {
-  if (id === activeTabId.value) return
+  if (id === activeTabId.value) {
+    void scrollTabIntoView(id)
+    return
+  }
   persistActiveTab()
   activeTabId.value = id
   const tab = tabs.value.find((x) => x.id === id)
   if (tab) applyTabToForm(tab)
   void persistTabLayout()
   void nextTick().then(refreshCurlText)
+}
+
+/** Keep the active request tab visible in the horizontal tab strip. */
+async function scrollTabIntoView(tabId: string) {
+  if (!tabId) return
+  // New tabs need a paint before their button exists in the strip.
+  await nextTick()
+  await nextTick()
+  const container = tabsEl.value
+  if (!container) return
+  const tab = container.querySelector(
+    `.req-tab[data-tab-id="${CSS.escape(tabId)}"]`,
+  ) as HTMLElement | null
+  if (!tab) return
+
+  const cRect = container.getBoundingClientRect()
+  const tRect = tab.getBoundingClientRect()
+  const pad = 12
+  if (tRect.left < cRect.left + pad) {
+    container.scrollLeft += tRect.left - cRect.left - pad
+  } else if (tRect.right > cRect.right - pad) {
+    container.scrollLeft += tRect.right - cRect.right + pad
+  }
 }
 
 function addTab() {
@@ -1808,6 +1835,17 @@ watch([environmentId, envVarsRevision], () => {
   void refreshCurlText()
 })
 
+watch(activeTabId, (id) => {
+  if (id) void scrollTabIntoView(id)
+})
+
+watch(
+  () => tabs.value.length,
+  () => {
+    if (activeTabId.value) void scrollTabIntoView(activeTabId.value)
+  },
+)
+
 onMounted(async () => {
   document.addEventListener('click', hideTabContextMenu)
   document.addEventListener('click', hideTreeBlankContextMenu)
@@ -1939,19 +1977,14 @@ async function onSelectApi(id: number, options?: { restore?: boolean }) {
   left: 50%;
   width: 1px;
   transform: translateX(-50%);
-  background: var(--color-border);
-}
-
-:root:not([data-theme='dark']) .sidebar-resizer::before,
-:root[data-theme='light'] .sidebar-resizer::before {
-  /* Flat hairline — avoid a recessed/groove look in light theme */
-  background: color-mix(in srgb, var(--color-border) 55%, #fff);
+  /* Match request/response horizontal split handle. */
+  background: var(--color-interface-panel-border);
 }
 
 .sidebar-resizer:hover::before,
 .sidebar-resizer--active::before {
   width: 2px;
-  background: var(--color-primary);
+  background: var(--color-interface-accent);
 }
 
 .project-bar {
@@ -2004,6 +2037,10 @@ async function onSelectApi(id: number, options?: { restore?: boolean }) {
   padding: 6px 8px 6px 10px;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-sidebar);
+  /* Above the work area so env/project picker menus are not covered by
+   * form-data's sticky header (z-index 50 inside the editor). */
+  position: relative;
+  z-index: 60;
 }
 
 .req-tabs {
@@ -2219,13 +2256,14 @@ async function onSelectApi(id: number, options?: { restore?: boolean }) {
   left: 50%;
   width: 1px;
   transform: translateX(-50%);
-  background: var(--color-border);
+  /* Match request/response horizontal split handle. */
+  background: var(--color-interface-panel-border);
 }
 
 .code-resizer:hover::before,
 .code-resizer--active::before {
   width: 2px;
-  background: var(--color-primary);
+  background: var(--color-interface-accent);
 }
 
 .work-editor {

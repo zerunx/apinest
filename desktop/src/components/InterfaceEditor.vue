@@ -25,7 +25,10 @@
               />
             </div>
           </div>
-          <div class="interface-url-bar__url-wrap">
+          <div
+            class="interface-url-bar__url-wrap"
+            :class="{ 'interface-url-bar__url-wrap--locked': urlLocked }"
+          >
             <div
               ref="urlHighlightRef"
               class="interface-url-bar__url-highlight"
@@ -38,6 +41,8 @@
               class="interface-url-bar__url native-input"
               placeholder=""
               spellcheck="false"
+              :readonly="urlLocked"
+              :tabindex="urlLocked ? -1 : 0"
               @scroll="syncUrlHighlightScroll"
               @paste="onUrlPaste"
               @input="onUrlInput"
@@ -251,6 +256,7 @@
                     class="param-table__cell param-table__cell--inner param-table__value-input"
                     rows="1"
                     :placeholder="t('common.value')"
+                    @mousedown="onExpandableValueMouseDown"
                     @focus="onExpandableValueFocus"
                     @blur="onExpandableValueBlur"
                     @input="onQueryParamValueInput(idx, $event)"
@@ -452,6 +458,7 @@
                     class="param-table__cell param-table__cell--inner param-table__value-input"
                     rows="1"
                     :placeholder="t('common.value')"
+                    @mousedown="onExpandableValueMouseDown"
                     @focus="onExpandableValueFocus"
                     @blur="onExpandableValueBlur"
                     @input="onHeaderValueInput(idx, $event)"
@@ -596,10 +603,11 @@
                       class="param-table__cell param-table__cell--inner param-table__value-input"
                       rows="1"
                       :placeholder="t('common.value')"
-                    @focus="onExpandableValueFocus"
-                    @blur="onExpandableValueBlur"
-                    @input="onFormDataValueInput(idx, $event)"
-                  />
+                      @mousedown="onExpandableValueMouseDown"
+                      @focus="onExpandableValueFocus"
+                      @blur="onExpandableValueBlur"
+                      @input="onFormDataValueInput(idx, $event)"
+                    />
                   </div>
                   <label v-else class="param-table__file">
                     <input
@@ -1222,11 +1230,19 @@ function resetUrlUndo() {
 }
 
 function onUrlInput() {
-  if (applyingUrlUndo) return
+  if (urlLocked.value || applyingUrlUndo) return
   void nextTick(() => urlUndo.noteInput(urlSnapshot()))
 }
 
 function onUrlKeydown(event: KeyboardEvent) {
+  if (urlLocked.value) {
+    // Allow selection shortcuts; block edits / undo that would change the URL.
+    if (event.key.length === 1 || event.key === 'Backspace' || event.key === 'Delete') {
+      event.preventDefault()
+    }
+    if (matchUndoRedoKey(event)) event.preventDefault()
+    return
+  }
   const kind = matchUndoRedoKey(event)
   if (!kind) return
   event.preventDefault()
@@ -1462,6 +1478,10 @@ const wsSession = computed(() => ensureWsTabSession(props.tabId))
 const wsConnected = computed(() => wsSession.value.connected)
 const wsConnecting = computed(() => wsSession.value.connecting)
 const wsDisconnecting = computed(() => wsSession.value.disconnecting)
+/** WS connected / connecting / disconnecting: URL must not change mid-session. */
+const urlLocked = computed(
+  () => isWs.value && (wsConnected.value || wsConnecting.value || wsDisconnecting.value),
+)
 const wsSending = computed({
   get: () => wsSession.value.sending,
   set: (v: boolean) => {
@@ -1469,7 +1489,12 @@ const wsSending = computed({
   },
 })
 const wsSessionId = computed(() => wsSession.value.sessionId)
-const wsMessages = computed(() => wsSession.value.messages)
+/** Newest first for the Message panel. */
+const wsMessages = computed(() => {
+  const list = wsSession.value.messages
+  if (list.length <= 1) return list
+  return list.slice().reverse()
+})
 const wsResponseHeaders = computed({
   get: () => wsSession.value.responseHeaders,
   set: (v: HeaderPair[]) => {
@@ -1503,6 +1528,8 @@ const protocolOptions = computed(() =>
 const methodOptions = computed(() => methodsForProtocol(protocol.value))
 
 function onProtocolChange(value: string | number | null) {
+  // Keep protocol fixed while WS session is active (URL is locked the same way).
+  if (urlLocked.value) return
   const next = normalizeProtocol(value)
   if (next === protocol.value) return
   if (!isCreateMode.value) {
@@ -2066,8 +2093,134 @@ function formDataValueMaxWidthPx(el: HTMLTextAreaElement): number {
   if (!cell || !table) return Math.max(el.offsetWidth, 160)
   const cellRect = cell.getBoundingClientRect()
   const tableRect = table.getBoundingClientRect()
-  // Allow growing past the Value column up to the table's right edge.
-  return Math.max(Math.floor(tableRect.right - cellRect.left - 16), Math.floor(cellRect.width - 12), 160)
+  // Allow growing past the Value column up to near the table's right edge.
+  return Math.max(Math.floor(tableRect.right - cellRect.left - 18), Math.floor(cellRect.width - 12), 160)
+}
+
+/**
+ * Nearest real scroller. Form-data scrolls `.body-pane > .param-table`;
+ * Params/Headers scroll `.interface-request-content`. Never prefer a parent
+ * that is not currently scrollable.
+ */
+function findValueScrollParent(el: HTMLElement): HTMLElement | null {
+  let node: HTMLElement | null = el.parentElement
+  while (node && node !== document.body) {
+    const { overflowY } = getComputedStyle(node)
+    if (
+      (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+      node.scrollHeight > node.clientHeight + 1
+    ) {
+      return node
+    }
+    node = node.parentElement
+  }
+  return (el.closest('.interface-request-content') as HTMLElement | null) ?? null
+}
+
+/** Scroll the least amount so `el` is fully visible inside `scroller`. */
+function ensureVisibleNearest(el: HTMLElement, scroller: HTMLElement, pad = 8) {
+  const sRect = scroller.getBoundingClientRect()
+  const eRect = el.getBoundingClientRect()
+  if (eRect.top < sRect.top + pad) {
+    scroller.scrollTop += eRect.top - sRect.top - pad
+  } else if (eRect.bottom > sRect.bottom - pad) {
+    scroller.scrollTop += eRect.bottom - sRect.bottom + pad
+  }
+}
+
+type ValueWheelState = {
+  shell: HTMLElement | null
+  scroller: HTMLElement | null
+  canSelfScroll: boolean
+  passthroughTimer: ReturnType<typeof setTimeout> | null
+  sizeRo: ResizeObserver | null
+  onWheel: (event: WheelEvent) => void
+}
+
+const valueWheelState = new WeakMap<HTMLTextAreaElement, ValueWheelState>()
+
+function wheelDeltaY(event: WheelEvent, pageSize: number): number {
+  // Keep trackpad pixel deltas; normalize line/page modes for mouse wheels.
+  if (event.deltaMode === 1) return event.deltaY * 16
+  if (event.deltaMode === 2) return event.deltaY * pageSize
+  return event.deltaY
+}
+
+function refreshValueWheelSelfScroll(el: HTMLTextAreaElement, state: ValueWheelState) {
+  state.canSelfScroll = el.scrollHeight > el.clientHeight + 1
+}
+
+function setValueOverlayPassthrough(state: ValueWheelState, on: boolean) {
+  const target = state.shell
+  if (!target) return
+  // Must clear the whole overlay (shell), not only the textarea — otherwise
+  // later wheel events hit the shell and never reach the table scroller.
+  target.style.pointerEvents = on ? 'none' : ''
+}
+
+function bindValueWheelForward(el: HTMLTextAreaElement) {
+  if (valueWheelState.has(el)) return
+
+  const shell = formDataValueShell(el)
+  const state: ValueWheelState = {
+    shell,
+    scroller: findValueScrollParent(el),
+    canSelfScroll: false,
+    passthroughTimer: null,
+    sizeRo: null,
+    onWheel: (event: WheelEvent) => {
+      const scroller = state.scroller ?? findValueScrollParent(el)
+      if (!scroller) return
+      state.scroller = scroller
+
+      if (state.canSelfScroll) {
+        const atTop = el.scrollTop <= 0
+        const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+        if ((event.deltaY < 0 && !atTop) || (event.deltaY > 0 && !atBottom)) {
+          return
+        }
+      }
+
+      // Non-passive: focused value overlay otherwise swallows the wheel.
+      event.preventDefault()
+      // First tick: scroll immediately (no rAF lag). Then punch through the
+      // overlay so the rest of the gesture uses native table scrolling.
+      scroller.scrollTop += wheelDeltaY(event, scroller.clientHeight)
+      setValueOverlayPassthrough(state, true)
+      if (state.passthroughTimer != null) clearTimeout(state.passthroughTimer)
+      state.passthroughTimer = window.setTimeout(() => {
+        setValueOverlayPassthrough(state, false)
+        state.passthroughTimer = null
+      }, 160)
+    },
+  }
+
+  refreshValueWheelSelfScroll(el, state)
+  if (shell && typeof ResizeObserver !== 'undefined') {
+    // User may drag-resize the shell; keep canSelfScroll in sync.
+    state.sizeRo = new ResizeObserver(() => refreshValueWheelSelfScroll(el, state))
+    state.sizeRo.observe(shell)
+  }
+
+  el.addEventListener('wheel', state.onWheel, { passive: false })
+  shell?.addEventListener('wheel', state.onWheel, { passive: false })
+  valueWheelState.set(el, state)
+}
+
+function unbindValueWheelForward(el: HTMLTextAreaElement) {
+  const state = valueWheelState.get(el)
+  if (!state) return
+  el.removeEventListener('wheel', state.onWheel)
+  state.shell?.removeEventListener('wheel', state.onWheel)
+  state.sizeRo?.disconnect()
+  if (state.passthroughTimer != null) clearTimeout(state.passthroughTimer)
+  setValueOverlayPassthrough(state, false)
+  valueWheelState.delete(el)
+}
+
+function syncValueWheelSelfScroll(el: HTMLTextAreaElement, canSelfScroll: boolean) {
+  const state = valueWheelState.get(el)
+  if (state) state.canSelfScroll = canSelfScroll
 }
 
 function resizeFormDataValueInput(el: HTMLTextAreaElement, expanded: boolean) {
@@ -2079,27 +2232,80 @@ function resizeFormDataValueInput(el: HTMLTextAreaElement, expanded: boolean) {
     shell.style.maxWidth = ''
     el.style.height = ''
     el.style.overflowY = ''
+    syncValueWheelSelfScroll(el, false)
     return
   }
   shell.style.maxWidth = `${formDataValueMaxWidthPx(el)}px`
   el.style.overflowY = 'hidden'
-  el.style.height = '0px'
+  el.style.height = 'auto'
   const needed = el.scrollHeight + 2
   const next = Math.min(Math.max(needed, 34), FORM_DATA_VALUE_MAX_HEIGHT)
   shell.style.height = `${next}px`
   el.style.height = '100%'
-  el.style.overflowY = needed > FORM_DATA_VALUE_MAX_HEIGHT ? 'auto' : 'hidden'
+  const canSelfScroll = needed > FORM_DATA_VALUE_MAX_HEIGHT
+  el.style.overflowY = canSelfScroll ? 'auto' : 'hidden'
+  syncValueWheelSelfScroll(el, canSelfScroll)
+}
+
+/**
+ * Block the browser's default focus+scrollIntoView, then focus without scrolling.
+ * Already-focused clicks keep native caret placement.
+ */
+function onExpandableValueMouseDown(event: MouseEvent) {
+  if (event.button !== 0) return
+  const el = event.currentTarget as HTMLTextAreaElement
+  if (document.activeElement === el) return
+
+  event.preventDefault()
+  const scroller = findValueScrollParent(el)
+  const savedTop = scroller?.scrollTop ?? 0
+  el.focus({ preventScroll: true })
+  if (scroller) scroller.scrollTop = savedTop
+
+  // Best-effort caret at click (textarea support varies by engine).
+  try {
+    const doc = document as Document & {
+      caretPositionFromPoint?: (
+        x: number,
+        y: number,
+      ) => { offsetNode: Node | null; offset: number } | null
+      caretRangeFromPoint?: (x: number, y: number) => Range | null
+    }
+    if (typeof doc.caretPositionFromPoint === 'function') {
+      const pos = doc.caretPositionFromPoint(event.clientX, event.clientY)
+      if (pos && (pos.offsetNode === el || el.contains(pos.offsetNode))) {
+        el.setSelectionRange(pos.offset, pos.offset)
+        return
+      }
+    }
+    if (typeof doc.caretRangeFromPoint === 'function') {
+      const range = doc.caretRangeFromPoint(event.clientX, event.clientY)
+      if (range && (range.startContainer === el || el.contains(range.startContainer))) {
+        el.setSelectionRange(range.startOffset, range.startOffset)
+      }
+    }
+  } catch {
+    // Ignore — caret stays at default.
+  }
 }
 
 function onExpandableValueFocus(event: FocusEvent) {
   const el = event.target as HTMLTextAreaElement
+  bindValueWheelForward(el)
+  const scroller = findValueScrollParent(el)
   requestAnimationFrame(() => {
-    if (document.activeElement === el) resizeFormDataValueInput(el, true)
+    if (document.activeElement !== el) return
+    resizeFormDataValueInput(el, true)
+    if (!scroller) return
+    // Only nudge if the expanded box is clipped — never jump to top.
+    const target = formDataValueShell(el) ?? el
+    ensureVisibleNearest(target, scroller, 8)
   })
 }
 
 function onExpandableValueBlur(event: FocusEvent) {
   const el = event.target as HTMLTextAreaElement
+  unbindValueWheelForward(el)
   resizeFormDataValueInput(el, false)
 }
 
@@ -2408,6 +2614,10 @@ function applyParsedCurl(parsed: ParsedCurl) {
 }
 
 function onUrlPaste(e: ClipboardEvent) {
+  if (urlLocked.value) {
+    e.preventDefault()
+    return
+  }
   const text = e.clipboardData?.getData('text') ?? ''
   if (looksLikeCurl(text)) {
     const parsed = parseCurl(text)
@@ -3500,7 +3710,8 @@ watch(
     if (!isWs.value) return
     void nextTick(() => {
       const el = wsMessageListRef.value
-      if (el) el.scrollTop = el.scrollHeight
+      // Newest messages are at the top.
+      if (el) el.scrollTop = 0
     })
   },
 )
@@ -3570,14 +3781,15 @@ watch(
 .body-pane > .param-table .param-table__row--head {
   position: sticky;
   top: 0;
-  z-index: 4;
+  /* Above focused value overlay (z-index 41) so expand never covers the header. */
+  z-index: 50;
 }
 
 /* Keep resize handles stuck with the sticky form-data header while scrolling. */
 .body-pane > .param-table :deep(.param-table__resize-overlay) {
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: 51;
   margin-bottom: calc(-1 * var(--param-table-head-height, 40px));
 }
 
@@ -3813,6 +4025,12 @@ watch(
   z-index: 1;
 }
 
+/* Must beat `.param-table--resizable-wrap .param-table__row` (higher specificity),
+ * otherwise later rows paint over the focused value overlay. */
+.param-table--resizable-wrap .param-table__row:has(.param-table__value-shell:focus-within) {
+  z-index: 40;
+}
+
 .param-table__row:last-child {
   border-bottom: 0;
 }
@@ -3984,12 +4202,11 @@ watch(
   align-items: flex-start;
 }
 
-.param-table:has(.param-table__value-shell:focus-within) {
+/* Params/Headers: table is not the scrollport — allow overlay to paint past the
+ * table edge while focused. Form-data keeps overflow-y:auto (do not override). */
+.interface-request-content > .param-table:has(.param-table__value-shell:focus-within),
+.headers-pane .param-table:has(.param-table__value-shell:focus-within) {
   overflow: visible;
-}
-
-.param-table__row:has(.param-table__value-shell:focus-within) {
-  z-index: 40;
 }
 
 .param-table__cell--inner {
@@ -4011,6 +4228,7 @@ watch(
   border-radius: 4px;
 }
 
+/* Overlay expand — grows over following rows instead of stretching the row height. */
 .param-table__value-shell:focus-within {
   position: absolute;
   left: 6px;
@@ -4023,9 +4241,11 @@ watch(
   margin: 0;
   border-color: var(--color-primary);
   background: var(--color-workspace-content);
-  box-shadow: 0 4px 16px color-mix(in srgb, #000 28%, transparent);
+  /* Light shadow — heavy blur was costly while scrolling a drag-resized overlay. */
+  box-shadow: 0 2px 8px color-mix(in srgb, #000 16%, transparent);
   overflow: hidden;
   resize: both;
+  contain: layout style;
 }
 
 .param-table__value-input {

@@ -1,6 +1,6 @@
 import { previewAuthSync, type AuthConfig } from './auth'
 
-export const DEFAULT_USER_AGENT = 'ApiNest/0.4.1'
+export const DEFAULT_USER_AGENT = 'ApiNest/0.4.2'
 
 export type AutoHeader = {
   key: string
