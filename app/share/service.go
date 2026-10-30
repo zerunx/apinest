@@ -350,10 +350,11 @@ func (Service) AccessContent(ctx context.Context, params AccessRequest) (*Access
 		return nil, err
 	}
 
-	folders, err := repo.ListFoldersByProject(ctx, row.ProjectID)
+	allFolders, err := repo.ListFoldersByProject(ctx, row.ProjectID)
 	if err != nil {
 		return nil, err
 	}
+	folders := foldersForSharedAPIs(allFolders, apis)
 
 	list := make([]SharedInterface, 0, len(apis))
 	for _, api := range apis {
@@ -395,6 +396,44 @@ func (Service) AccessContent(ctx context.Context, params AccessRequest) (*Access
 		Folders:     folderItems,
 		Tree:        buildShareTree(folders, apis),
 	}, nil
+}
+
+func foldersForSharedAPIs(folders []*ent.Folder, apis []*ent.API) []*ent.Folder {
+	if len(folders) == 0 || len(apis) == 0 {
+		return nil
+	}
+
+	byID := make(map[int64]*ent.Folder, len(folders))
+	for _, folder := range folders {
+		byID[folder.ID] = folder
+	}
+
+	needed := make(map[int64]struct{})
+	for _, api := range apis {
+		id := api.FolderID
+		for id != 0 {
+			if _, ok := needed[id]; ok {
+				break
+			}
+			folder, ok := byID[id]
+			if !ok {
+				break
+			}
+			needed[id] = struct{}{}
+			id = folder.ParentID
+		}
+	}
+	if len(needed) == 0 {
+		return nil
+	}
+
+	out := make([]*ent.Folder, 0, len(needed))
+	for _, folder := range folders {
+		if _, ok := needed[folder.ID]; ok {
+			out = append(out, folder)
+		}
+	}
+	return out
 }
 
 func buildShareTree(folders []*ent.Folder, apis []*ent.API) []ShareTreeNode {

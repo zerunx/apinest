@@ -30,6 +30,10 @@ func (Service) Status() StatusResponse {
 }
 
 func (s Service) TestDatabase(params TestDatabaseRequest) (TestDatabaseResponse, error) {
+	if runtime.IsInstalled() {
+		return TestDatabaseResponse{}, bizerr.New("system is already installed")
+	}
+
 	if params.Database.Driver == "mysql" {
 		return TestDatabaseResponse{}, bizerr.New("MySQL will be supported in a later version; please use PostgreSQL for now")
 	}

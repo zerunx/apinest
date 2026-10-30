@@ -9,6 +9,8 @@ services:
       GIN_MODE: debug
       LOG_TO_CONSOLE: "true"
       LOG_TO_FILE: "false"
+
+      JWT_SECRET: your-jwt-secret
     volumes:
       - .:/app
       - mod-cache:/go/pkg/mod

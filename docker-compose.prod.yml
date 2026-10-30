@@ -3,6 +3,8 @@ services:
     image: zerunx/nest:latest
     expose:
       - 3000
+    environment:
+      JWT_SECRET: your-jwt-secret
     volumes:
       - /data/docker/nest/runtime/:/app/runtime
     restart: unless-stopped
