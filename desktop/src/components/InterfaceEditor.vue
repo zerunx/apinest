@@ -205,7 +205,10 @@
 
         <div
           class="interface-request-content"
-          :class="{ 'interface-request-content--fill': isGrpc && requestTab === 'message' }"
+          :class="{
+            'interface-request-content--fill':
+              requestTab === 'authorization' || (isGrpc && requestTab === 'message'),
+          }"
         >
           <div
             v-if="requestTab === 'params'"
@@ -280,80 +283,11 @@
             </div>
           </div>
 
-          <div v-else-if="requestTab === 'authorization'" class="auth-pane">
-            <div class="auth-pane__layout">
-              <div class="auth-pane__left">
-                <span class="auth-pane__label">{{ t('request.authType') }}</span>
-                <MenuSelect
-                  :model-value="authConfig.type"
-                  compact
-                  class="auth-pane__type"
-                  :menu-width="200"
-                  :options="authTypeOptions"
-                  @update:model-value="onAuthTypeChange"
-                />
-                <p v-if="authConfig.type !== 'none'" class="auth-pane__hint muted">{{ authTypeHint }}</p>
-              </div>
-              <div class="auth-pane__divider" />
-              <div class="auth-pane__right">
-                <template v-if="authConfig.type === 'none'">
-                  <span class="auth-pane__label auth-pane__label--spacer" aria-hidden="true">&nbsp;</span>
-                  <p class="auth-pane__hint auth-pane__hint--none muted">{{ t('request.authNoneHint') }}</p>
-                </template>
-                <template v-else>
-                  <div class="auth-pane__fields">
-                    <template v-for="field in authFields" :key="String(field.key)">
-                      <label
-                        v-if="field.kind === 'checkbox'"
-                        class="auth-pane__check"
-                      >
-                        <input
-                          :checked="authBool(field.key)"
-                          type="checkbox"
-                          @change="
-                            setAuthBool(field.key, ($event.target as HTMLInputElement).checked)
-                          "
-                        />
-                        <span>{{ t(field.labelKey) }}</span>
-                      </label>
-                      <template v-else>
-                        <span class="auth-pane__label">{{ t(field.labelKey) }}</span>
-                        <MenuSelect
-                          v-if="field.kind === 'select'"
-                          :model-value="authString(field.key)"
-                          compact
-                          class="auth-pane__input"
-                          :menu-width="200"
-                          :options="authFieldSelectOptions(field)"
-                          @update:model-value="(v) => setAuthField(field.key, v)"
-                        />
-                        <textarea
-                          v-else-if="field.kind === 'textarea'"
-                          class="native-input auth-pane__textarea"
-                          :rows="field.rows ?? 4"
-                          :value="authString(field.key)"
-                          :placeholder="field.placeholderKey ? t(field.placeholderKey) : ''"
-                          @input="
-                            setAuthField(field.key, ($event.target as HTMLTextAreaElement).value)
-                          "
-                        />
-                        <input
-                          v-else
-                          class="native-input auth-pane__input"
-                          :type="field.kind === 'password' ? 'password' : 'text'"
-                          :value="authString(field.key)"
-                          :placeholder="field.placeholderKey ? t(field.placeholderKey) : ''"
-                          @input="
-                            setAuthField(field.key, ($event.target as HTMLInputElement).value)
-                          "
-                        />
-                      </template>
-                    </template>
-                  </div>
-                </template>
-              </div>
-            </div>
-          </div>
+          <AuthPane
+            v-else-if="requestTab === 'authorization'"
+            v-model="authConfig"
+            :inherited-config="folderAuthConfig"
+          />
 
           <div
             v-else-if="requestTab === 'headers' || requestTab === 'metadata'"
@@ -881,6 +815,7 @@ import {
 } from '../composables/wsSessionRegistry'
 import type { ParamRow } from './ParamTable.vue'
 import MenuSelect from './MenuSelect.vue'
+import AuthPane from './AuthPane.vue'
 import MethodPicker from './MethodPicker.vue'
 import ComboInput from './ComboInput.vue'
 import ParamTableColumnResizer from './ParamTableColumnResizer.vue'
@@ -899,22 +834,17 @@ import {
 import { looksLikeCurl, parseCurl, type ParsedCurl } from '../utils/parse-curl'
 import { buildAutoHeaders, isAutoHeaderEnabled, sendableAutoHeaders } from '../utils/auto-headers'
 import {
-  AUTH_FIELDS,
-  AUTH_TYPE_HINT_KEYS,
-  AUTH_TYPE_LABEL_KEYS,
-  AUTH_TYPE_PRIMARY,
-  AUTH_TYPE_SECONDARY,
   appendQueryToUrl,
   applyAuth,
   authConfigFromPersisted,
   authConfigToPersisted,
   emptyAuthConfig,
-  mergeAuthArtifacts,
   previewAuthSync,
+  resolveEffectiveAuthConfig,
+  substituteAuthConfig,
   type AuthConfig,
-  type AuthFieldDef,
-  type AuthType,
 } from '../utils/auth'
+import { applyEnvVars } from '../utils/env-vars'
 import {
   compactGrpcMetadata,
   fillGrpcMessageSamples,
@@ -1274,14 +1204,6 @@ function escapeHtml(text: string) {
     .replace(/"/g, '&quot;')
 }
 
-function applyEnvVars(input: string, vars: Record<string, string>) {
-  if (!input || !Object.keys(vars).length) return input
-  return input.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, key: string) => {
-    const k = key.trim()
-    return Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : match
-  })
-}
-
 function syncUrlHighlightScroll(e: Event) {
   const el = e.target as HTMLInputElement
   if (urlHighlightRef.value) {
@@ -1370,18 +1292,6 @@ const headerKeySuggestions = [
   'User-Agent',
   'X-Requested-With',
 ]
-
-const authTypeOptions = computed(() => {
-  const primary = AUTH_TYPE_PRIMARY.map((value) => ({
-    value,
-    label: t(AUTH_TYPE_LABEL_KEYS[value]),
-  }))
-  const secondary = AUTH_TYPE_SECONDARY.map((value) => ({
-    value,
-    label: t(AUTH_TYPE_LABEL_KEYS[value]),
-  }))
-  return [...primary, { separator: true }, ...secondary]
-})
 
 const bodyFormats = computed(() => {
   if (isWs.value) {
@@ -1750,46 +1660,13 @@ const exampleName = ref('')
 const exampleStatus = ref('200')
 const exampleBody = ref('')
 
-const authConfig = reactive<AuthConfig>(emptyAuthConfig())
+const authConfig = reactive<AuthConfig>(emptyAuthConfig('inherit'))
 const folderAuthConfig = reactive<AuthConfig>(emptyAuthConfig())
 const folderAuthLoadedFor = ref<number | null>(null)
 const authSignedHeaders = ref<Array<{ key: string; value: string }>>([])
 
-const authFields = computed(() => AUTH_FIELDS[authConfig.type] ?? [])
-
-const authTypeHint = computed(() => t(AUTH_TYPE_HINT_KEYS[authConfig.type]))
-
-function onAuthTypeChange(value: string | number | null) {
-  const next = String(value ?? 'none') as AuthType
-  authConfig.type = next
-}
-
-function authFieldSelectOptions(field: AuthFieldDef) {
-  return (field.options ?? []).map((o) => ({
-    value: o.value,
-    label: t(o.labelKey),
-  }))
-}
-
-function authString(key: keyof AuthConfig): string {
-  const v = authConfig[key]
-  return v == null ? '' : String(v)
-}
-
-function authBool(key: keyof AuthConfig): boolean {
-  return Boolean(authConfig[key])
-}
-
-function setAuthField(key: keyof AuthConfig, value: string | number | null) {
-  ;(authConfig as Record<string, unknown>)[key as string] = value == null ? '' : String(value)
-}
-
-function setAuthBool(key: keyof AuthConfig, value: boolean) {
-  ;(authConfig as Record<string, unknown>)[key as string] = value
-}
-
 function resetAuthConfig() {
-  Object.assign(authConfig, emptyAuthConfig())
+  Object.assign(authConfig, emptyAuthConfig('inherit'))
   authSignedHeaders.value = []
 }
 
@@ -1829,11 +1706,15 @@ watch(
   { immediate: true },
 )
 
+watch(requestTab, (tab) => {
+  if (tab === 'authorization') void ensureFolderAuth(true)
+})
+
 function autoHeaderContext() {
-  const syncAuth = mergeAuthArtifacts(
-    previewAuthSync(folderAuthConfig),
-    previewAuthSync(authConfig),
-  )
+  const effective = resolveEffectiveAuthConfig(authConfig, folderAuthConfig)
+  const syncAuth = effective
+    ? previewAuthSync(substituteAuthConfig(effective, envVarMap.value))
+    : { headers: [], query: [] }
   return {
     url: applyEnvVars(displayUrl.value.trim(), envVarMap.value),
     bodyFormat: bodyFormat.value,
@@ -2884,6 +2765,7 @@ async function onWsConnectToggle() {
         url: toWebSocketUrl(appendQueryToUrl(url, auth.query)),
         headers: buildSendHeaders(auth.headers),
         variables: Object.keys(envVarMap.value).length ? envVarMap.value : null,
+        tab_id: props.tabId,
       },
     })
     session.sessionId = result.session_id
@@ -3202,9 +3084,10 @@ function buildSendHeaders(authHeaders: Array<{ key: string; value: string }> = [
 }
 
 async function resolveAuthArtifacts(url: string) {
+  const vars = envVarMap.value
   const body =
     bodyFormat.value === 'raw'
-      ? stripJsonComments(bodyRaw.value)
+      ? applyEnvVars(stripJsonComments(bodyRaw.value), vars)
       : bodyFormat.value === 'form-data'
         ? ''
         : ''
@@ -3221,12 +3104,10 @@ async function resolveAuthArtifacts(url: string) {
     contentType,
   }
   await ensureFolderAuth(true)
-  const folderArts =
-    folderAuthConfig.type === 'none'
-      ? { headers: [], query: [] }
-      : await applyAuth(folderAuthConfig, ctx)
-  const interfaceArts = await applyAuth(authConfig, ctx)
-  return mergeAuthArtifacts(folderArts, interfaceArts)
+  const effective = resolveEffectiveAuthConfig(authConfig, folderAuthConfig)
+  if (!effective) return { headers: [], query: [] }
+  // Substitute {{vars}} in secrets/tokens before signing — signatures cannot be fixed later.
+  return applyAuth(substituteAuthConfig(effective, vars), ctx)
 }
 
 function applyInitial(resetUi = false) {
@@ -3351,7 +3232,10 @@ function applyInitial(resetUi = false) {
     }
     Object.assign(
       authConfig,
-      authConfigFromPersisted(d.authorization as Record<string, unknown> | undefined),
+      authConfigFromPersisted(d.authorization as Record<string, unknown> | undefined, {
+        defaultType: 'inherit',
+        legacyNoneAsInherit: true,
+      }),
     )
     const results = d.response_results as any[] | undefined
     if (results?.[0]) {
@@ -4491,117 +4375,4 @@ watch(
   pointer-events: none;
 }
 
-.auth-pane {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.auth-pane__layout {
-  flex: 1;
-  display: flex;
-  align-items: stretch;
-  min-height: 0;
-}
-
-.auth-pane__left {
-  width: 280px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-right: 20px;
-}
-
-.auth-pane__type {
-  width: 200px;
-  max-width: 100%;
-  flex-shrink: 0;
-}
-
-.auth-pane__type :deep(.menu-select) {
-  width: 100%;
-}
-
-.auth-pane__divider {
-  width: 1px;
-  flex-shrink: 0;
-  align-self: stretch;
-  margin: 10px 0;
-  background: var(--color-interface-bar-border);
-}
-
-.auth-pane__right {
-  flex: 1;
-  min-width: 0;
-  max-width: 520px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-left: 20px;
-  overflow: auto;
-}
-
-.auth-pane__fields {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-bottom: 12px;
-}
-
-.auth-pane__label {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 20px;
-  color: var(--color-interface-field-text);
-}
-
-.auth-pane__label--spacer {
-  visibility: hidden;
-  user-select: none;
-}
-
-.auth-pane__hint--none {
-  margin: 0;
-  line-height: 34px;
-}
-
-.auth-pane__input {
-  width: 100%;
-  max-width: 520px;
-}
-
-.auth-pane__input::placeholder {
-  color: var(--color-interface-placeholder);
-  opacity: 1;
-}
-
-.auth-pane__textarea {
-  width: 100%;
-  max-width: 520px;
-  min-height: 72px;
-  resize: vertical;
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  font-size: 12px;
-  line-height: 1.45;
-  padding: 8px 10px;
-}
-
-.auth-pane__check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--color-interface-field-text);
-  cursor: pointer;
-  user-select: none;
-}
-
-.auth-pane__hint {
-  margin: 2px 0 0;
-  font-size: 12px;
-  line-height: 1.55;
-}
 </style>

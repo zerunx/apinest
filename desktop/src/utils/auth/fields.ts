@@ -17,6 +17,7 @@ const addToHeaderQuery: AuthFieldDef['options'] = [
 ]
 
 export const AUTH_TYPE_LABEL_KEYS: Record<AuthType, string> = {
+  inherit: 'request.authInherit',
   none: 'request.authNone',
   apikey: 'request.authApiKey',
   basic: 'request.authBasic',
@@ -33,6 +34,7 @@ export const AUTH_TYPE_LABEL_KEYS: Record<AuthType, string> = {
 }
 
 export const AUTH_TYPE_HINT_KEYS: Record<AuthType, string> = {
+  inherit: 'request.authInheritHint',
   none: 'request.authNoneHint',
   apikey: 'request.authApiKeyHint',
   basic: 'request.authBasicHint',
@@ -50,6 +52,7 @@ export const AUTH_TYPE_HINT_KEYS: Record<AuthType, string> = {
 
 /** Types shown above the separator (like Postman). */
 export const AUTH_TYPE_PRIMARY: AuthType[] = [
+  'inherit',
   'none',
   'apikey',
   'basic',
@@ -60,6 +63,9 @@ export const AUTH_TYPE_PRIMARY: AuthType[] = [
   'oauth1',
   'oauth2',
 ]
+
+/** Folder settings have no parent to inherit from. */
+export const AUTH_TYPE_PRIMARY_FOLDER: AuthType[] = AUTH_TYPE_PRIMARY.filter((t) => t !== 'inherit')
 
 export const AUTH_TYPE_SECONDARY: AuthType[] = ['edgegrid', 'asap', 'awsv4', 'ntlm']
 

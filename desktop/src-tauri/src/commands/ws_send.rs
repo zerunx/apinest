@@ -18,7 +18,6 @@ use crate::error::{AppError, AppResult};
 
 use super::http_send::{apply_vars, HeaderPair, CONNECT_TIMEOUT_SECS, DEFAULT_TIMEOUT_SECS};
 
-/// Protocol-level ping interval so idle connections are not reset by proxies/NAT.
 const WS_PING_INTERVAL: Duration = Duration::from_secs(30);
 
 static SESSION_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -36,6 +35,7 @@ pub enum WsEventKind {
 #[derive(Debug, Clone, Serialize)]
 pub struct WsSessionEvent {
     pub session_id: String,
+    pub tab_id: String,
     pub kind: WsEventKind,
     pub direction: String,
     pub data: String,
@@ -48,6 +48,7 @@ pub struct WsConnectArgs {
     pub url: String,
     pub headers: Vec<HeaderPair>,
     pub variables: Option<HashMap<String, String>>,
+    pub tab_id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -78,44 +79,53 @@ enum WsCmd {
 
 struct WsSessionHandle {
     session_id: String,
+    tab_id: String,
     cmd_tx: mpsc::UnboundedSender<WsCmd>,
 }
 
 pub struct WsHub {
-    current: Mutex<Option<WsSessionHandle>>,
+    sessions: Mutex<HashMap<String, WsSessionHandle>>,
 }
 
 impl WsHub {
     pub fn new() -> Self {
         Self {
-            current: Mutex::new(None),
+            sessions: Mutex::new(HashMap::new()),
         }
     }
 
-    fn take_if_match(&self, session_id: &str) -> Option<WsSessionHandle> {
-        let mut guard = self.current.lock().unwrap_or_else(|e| e.into_inner());
-        if guard.as_ref().map(|s| s.session_id.as_str()) == Some(session_id) {
-            guard.take()
-        } else {
-            None
-        }
+    fn insert(&self, handle: WsSessionHandle) {
+        let mut guard = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        guard.insert(handle.session_id.clone(), handle);
     }
 
-    fn clear_if_match(&self, session_id: &str) {
-        let mut guard = self.current.lock().unwrap_or_else(|e| e.into_inner());
-        if guard.as_ref().map(|s| s.session_id.as_str()) == Some(session_id) {
-            *guard = None;
+    fn take(&self, session_id: &str) -> Option<WsSessionHandle> {
+        let mut guard = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        guard.remove(session_id)
+    }
+
+    fn take_by_tab(&self, tab_id: &str) -> Option<WsSessionHandle> {
+        if tab_id.is_empty() {
+            return None;
         }
+        let mut guard = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let session_id = guard
+            .iter()
+            .find(|(_, h)| h.tab_id == tab_id)
+            .map(|(id, _)| id.clone())?;
+        guard.remove(&session_id)
+    }
+
+    fn clear_if_present(&self, session_id: &str) {
+        let mut guard = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        guard.remove(session_id);
     }
 
     fn send_cmd(&self, session_id: &str, cmd: WsCmd) -> AppResult<()> {
-        let guard = self.current.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(session) = guard.as_ref() else {
+        let guard = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(session) = guard.get(session_id) else {
             return Err(AppError::msg("websocket is not connected"));
         };
-        if session.session_id != session_id {
-            return Err(AppError::msg("websocket session mismatch"));
-        }
         session
             .cmd_tx
             .send(cmd)
@@ -204,6 +214,7 @@ pub async fn ws_connect(
     })?;
 
     let vars = args.variables.clone().unwrap_or_default();
+    let tab_id = args.tab_id.clone().unwrap_or_default();
     let url = apply_vars(&args.url, &vars);
     let parsed = validate_ws_url(&url)?;
     let url = parsed.to_string();
@@ -231,15 +242,8 @@ pub async fn ws_connect(
         request.headers_mut().append(name, val);
     }
 
-    // Close any previous session before opening a new one.
-    {
-        let prev = {
-            let mut guard = hub.current.lock().unwrap_or_else(|e| e.into_inner());
-            guard.take()
-        };
-        if let Some(prev) = prev {
-            let _ = prev.cmd_tx.send(WsCmd::Close);
-        }
+    if let Some(prev) = hub.take_by_tab(&tab_id) {
+        let _ = prev.cmd_tx.send(WsCmd::Close);
     }
 
     let connect_timeout = Duration::from_secs(if timeout_secs == 0 {
@@ -270,17 +274,16 @@ pub async fn ws_connect(
 
     let session_id = format!("ws-{}", SESSION_SEQ.fetch_add(1, Ordering::Relaxed));
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<WsCmd>();
-    {
-        let mut guard = hub.current.lock().unwrap_or_else(|e| e.into_inner());
-        *guard = Some(WsSessionHandle {
-            session_id: session_id.clone(),
-            cmd_tx,
-        });
-    }
+    hub.insert(WsSessionHandle {
+        session_id: session_id.clone(),
+        tab_id: tab_id.clone(),
+        cmd_tx,
+    });
 
     let (mut write, mut read) = ws_stream.split();
     let app_reader = app.clone();
     let session_for_task = session_id.clone();
+    let tab_for_task = tab_id.clone();
     let connected_url = url.clone();
 
     tokio::spawn(async move {
@@ -289,6 +292,7 @@ pub async fn ws_connect(
             &app_reader,
             WsSessionEvent {
                 session_id: session_for_task.clone(),
+                tab_id: tab_for_task.clone(),
                 kind: WsEventKind::Connected,
                 direction: "system".into(),
                 data: format!("Connected to {connected_url}"),
@@ -315,6 +319,7 @@ pub async fn ws_connect(
                                     &app_reader,
                                     WsSessionEvent {
                                         session_id: session_for_task.clone(),
+                                        tab_id: tab_for_task.clone(),
                                         kind: WsEventKind::Error,
                                         direction: "system".into(),
                                         data: close_reason.clone(),
@@ -328,6 +333,7 @@ pub async fn ws_connect(
                                 &app_reader,
                                 WsSessionEvent {
                                     session_id: session_for_task.clone(),
+                                    tab_id: tab_for_task.clone(),
                                     kind: WsEventKind::Sent,
                                     direction: "out".into(),
                                     data: text,
@@ -344,13 +350,13 @@ pub async fn ws_connect(
                     }
                 }
                 _ = ping_tick.tick() => {
-                    // Keepalive only — do not surface in the message list.
                     if let Err(e) = write.send(Message::Ping(Vec::new().into())).await {
                         close_reason = format!("connection error: {e}");
                         emit_event(
                             &app_reader,
                             WsSessionEvent {
                                 session_id: session_for_task.clone(),
+                                tab_id: tab_for_task.clone(),
                                 kind: WsEventKind::Error,
                                 direction: "system".into(),
                                 data: close_reason.clone(),
@@ -364,7 +370,6 @@ pub async fn ws_connect(
                 incoming = read.next() => {
                     match incoming {
                         Some(Ok(msg)) => {
-                            // Server ping must be answered or the peer may drop the socket.
                             if let Message::Ping(payload) = &msg {
                                 if let Err(e) =
                                     write.send(Message::Pong(payload.clone())).await
@@ -374,6 +379,7 @@ pub async fn ws_connect(
                                         &app_reader,
                                         WsSessionEvent {
                                             session_id: session_for_task.clone(),
+                                            tab_id: tab_for_task.clone(),
                                             kind: WsEventKind::Error,
                                             direction: "system".into(),
                                             data: close_reason.clone(),
@@ -384,7 +390,6 @@ pub async fn ws_connect(
                                     break;
                                 }
                             }
-                            // Hide protocol keepalive frames from the UI.
                             if matches!(msg, Message::Ping(_) | Message::Pong(_)) {
                                 continue;
                             }
@@ -402,6 +407,7 @@ pub async fn ws_connect(
                                 &app_reader,
                                 WsSessionEvent {
                                     session_id: session_for_task.clone(),
+                                    tab_id: tab_for_task.clone(),
                                     kind: WsEventKind::Message,
                                     direction: "in".into(),
                                     data,
@@ -416,6 +422,7 @@ pub async fn ws_connect(
                                 &app_reader,
                                 WsSessionEvent {
                                     session_id: session_for_task.clone(),
+                                    tab_id: tab_for_task.clone(),
                                     kind: WsEventKind::Error,
                                     direction: "system".into(),
                                     data: close_reason.clone(),
@@ -435,7 +442,7 @@ pub async fn ws_connect(
         }
 
         if let Some(state) = app_reader.try_state::<WsHub>() {
-            state.clear_if_match(&session_for_task);
+            state.clear_if_present(&session_for_task);
         }
         if close_reason.is_empty() {
             close_reason = String::from("Disconnected");
@@ -444,6 +451,7 @@ pub async fn ws_connect(
             &app_reader,
             WsSessionEvent {
                 session_id: session_for_task,
+                tab_id: tab_for_task,
                 kind: WsEventKind::Closed,
                 direction: "system".into(),
                 data: close_reason,
@@ -474,7 +482,7 @@ pub async fn ws_send(hub: State<'_, WsHub>, args: WsSendArgs) -> AppResult<()> {
 
 #[tauri::command]
 pub async fn ws_disconnect(hub: State<'_, WsHub>, args: WsDisconnectArgs) -> AppResult<()> {
-    if let Some(session) = hub.take_if_match(&args.session_id) {
+    if let Some(session) = hub.take(&args.session_id) {
         let _ = session.cmd_tx.send(WsCmd::Close);
     }
     Ok(())

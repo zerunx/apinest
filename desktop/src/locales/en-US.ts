@@ -220,6 +220,7 @@ export default {
   'request.params': 'Params',
   'request.authorization': 'Authorization',
   'request.authType': 'Type',
+  'request.authInherit': 'Inherited',
   'request.authNone': 'No Auth',
   'request.authApiKey': 'API Key',
   'request.authBearer': 'Bearer Token',
@@ -303,29 +304,21 @@ export default {
   'request.authSigHmacSha1': 'HMAC-SHA1',
   'request.authSigHmacSha256': 'HMAC-SHA256',
   'request.authSigPlaintext': 'PLAINTEXT',
+  'request.authInheritHint': 'This request uses authorization from its parent folder.',
+  'request.authInheritFrom': 'Inherited from folder: {type}',
+  'request.authInheritEmptyHint': 'Parent folder has no authorization (No Auth).',
   'request.authNoneHint': 'This request does not use any authorization.',
-  'request.authApiKeyHint':
-    'The API Key will be added to a header or query parameter when you send the request.',
-  'request.authBearerHint':
-    'The authorization header will be automatically generated when you send the request.',
-  'request.authBasicHint':
-    'The authorization header will be automatically generated when you send the request.',
-  'request.authDigestHint':
-    'Digest Authorization will be computed from the challenge fields when you send the request.',
-  'request.authHawkHint':
-    'The Hawk Authorization header will be computed when you send the request.',
-  'request.authJwtHint':
-    'A JWT will be signed with your secret and added to Authorization when you send the request.',
-  'request.authOauth1Hint':
-    'The OAuth 1.0 signature will be computed when you send the request.',
-  'request.authOauth2Hint':
-    'The access token will be added to a header or query parameter when you send the request.',
-  'request.authEdgeGridHint':
-    'The Akamai EdgeGrid signature will be computed when you send the request.',
-  'request.authAsapHint':
-    'An ASAP JWT will be signed with your private key when you send the request.',
-  'request.authAwsHint':
-    'AWS Signature Version 4 will be computed when you send the request.',
+  'request.authApiKeyHint': 'The API Key will be added to a header or query parameter.',
+  'request.authBearerHint': 'The Authorization header will be generated automatically.',
+  'request.authBasicHint': 'The Authorization header will be generated automatically.',
+  'request.authDigestHint': 'Digest Authorization will be computed from the challenge fields.',
+  'request.authHawkHint': 'The Hawk Authorization header will be computed.',
+  'request.authJwtHint': 'A JWT will be signed with your secret and added to Authorization.',
+  'request.authOauth1Hint': 'The OAuth 1.0 signature will be computed.',
+  'request.authOauth2Hint': 'The access token will be added to a header or query parameter.',
+  'request.authEdgeGridHint': 'The Akamai EdgeGrid signature will be computed.',
+  'request.authAsapHint': 'An ASAP JWT will be signed with your private key.',
+  'request.authAwsHint': 'AWS Signature Version 4 will be computed.',
   'request.authNtlmHint':
     'An NTLM Type 1 negotiate message will be sent (full handshake needs a server challenge).',
   'request.envVarUndefined': 'Variable not defined',
@@ -373,8 +366,7 @@ export default {
   'folderSettings.timeoutHint': 'Max wait per request. Range 0–1800s; 0 means no timeout.',
   'folderSettings.headersHint':
     'Applied to requests in this folder; interface headers win on duplicate keys.',
-  'folderSettings.authHint':
-    'Applied to requests in this folder; interface authorization wins on duplicate header or query keys.',
+  'folderSettings.authHint': 'Used when an interface Authorization is set to Inherited.',
   'folderSettings.saved': 'Folder settings saved',
   'tree.edit': 'Edit',
   'tree.clone': 'Clone',

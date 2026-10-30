@@ -1,8 +1,10 @@
 import { stripJsonComments } from './raw-json-utils'
+import { applyEnvVars } from './env-vars'
 import {
   appendQueryToUrl,
   authConfigFromPersisted,
   previewAuthSync,
+  substituteAuthConfig,
 } from './auth'
 
 export type CurlHeader = {
@@ -24,14 +26,7 @@ export type BuildCurlInput = {
   formData?: CurlFormField[] | null
 }
 
-/** Replace `{{VAR}}` / `{{ VAR }}` with environment values; unknown keys kept as-is. */
-export function applyEnvVars(input: string, vars: Record<string, string> | null | undefined): string {
-  if (!input || !vars || !Object.keys(vars).length) return input
-  return input.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, key: string) => {
-    const k = key.trim()
-    return Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : match
-  })
-}
+export { applyEnvVars } from './env-vars'
 
 /** Bash-safe single-quoted string. */
 export function shellSingleQuote(value: string): string {
@@ -136,15 +131,15 @@ export function buildCurlFromTabState(
     headers.push({ key, value: applyEnvVars(String(h.example ?? ''), vars) })
   }
 
-  const authCfg = authConfigFromPersisted(detail.authorization)
-  // Apply env vars to common token fields before sync preview.
-  authCfg.bearerToken = applyEnvVars(authCfg.bearerToken, vars)
-  authCfg.basicUsername = applyEnvVars(authCfg.basicUsername, vars)
-  authCfg.basicPassword = applyEnvVars(authCfg.basicPassword, vars)
-  authCfg.apiKey = applyEnvVars(authCfg.apiKey, vars)
-  authCfg.apiValue = applyEnvVars(authCfg.apiValue, vars)
-  authCfg.oauth2AccessToken = applyEnvVars(authCfg.oauth2AccessToken, vars)
-  const authArts = previewAuthSync(authCfg)
+  const authCfg = substituteAuthConfig(
+    authConfigFromPersisted(detail.authorization, { defaultType: 'inherit' }),
+    vars,
+  )
+  // inherit / none → no auth headers in curl (folder auth is not in tab state).
+  const authArts =
+    authCfg.type === 'none' || authCfg.type === 'inherit'
+      ? { headers: [], query: [] }
+      : previewAuthSync(authCfg)
   for (const h of authArts.headers) {
     if (headers.some((x) => x.key.toLowerCase() === h.key.toLowerCase())) continue
     headers.push({ key: h.key, value: h.value })

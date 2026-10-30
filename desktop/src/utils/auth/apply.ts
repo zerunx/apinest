@@ -1,3 +1,4 @@
+import { applyEnvVars } from '../env-vars'
 import {
   base64UrlEncode,
   bytesToBase64,
@@ -14,6 +15,45 @@ import {
   utf8,
 } from './crypto'
 import type { AuthApplyContext, AuthArtifacts, AuthConfig } from './types'
+
+/**
+ * Resolve `{{vars}}` inside auth fields before signing / encoding.
+ * Signed schemes (JWT, Hawk, AWS, Digest, …) hash the secret as-is; if the
+ * field still contains `{{TOKEN}}`, the signature is wrong. Simple Bearer/API
+ * Key headers can be rewritten later by Rust `apply_vars`, but signatures cannot.
+ */
+export function substituteAuthConfig(
+  cfg: AuthConfig,
+  vars: Record<string, string> | null | undefined,
+): AuthConfig {
+  if (!vars || !Object.keys(vars).length) return { ...cfg }
+  const out: AuthConfig = { ...cfg }
+  for (const key of Object.keys(out) as Array<keyof AuthConfig>) {
+    const value = out[key]
+    if (typeof value === 'string') {
+      ;(out as Record<string, unknown>)[key as string] = applyEnvVars(value, vars)
+    }
+  }
+  return out
+}
+
+/**
+ * Pick which auth config applies for a request:
+ * - inherit → folder auth
+ * - none → no auth
+ * - other → interface auth only (does not merge folder)
+ */
+export function resolveEffectiveAuthConfig(
+  interfaceCfg: AuthConfig,
+  folderCfg: AuthConfig,
+): AuthConfig | null {
+  if (interfaceCfg.type === 'none') return null
+  if (interfaceCfg.type === 'inherit') {
+    if (folderCfg.type === 'none' || folderCfg.type === 'inherit') return null
+    return folderCfg
+  }
+  return interfaceCfg
+}
 
 function pushHeader(out: AuthArtifacts, key: string, value: string) {
   if (!key.trim() || !value) return
@@ -468,6 +508,7 @@ export async function applyAuth(
   const out: AuthArtifacts = { headers: [], query: [] }
   switch (cfg.type) {
     case 'none':
+    case 'inherit':
       break
     case 'apikey': {
       const key = cfg.apiKey.trim()

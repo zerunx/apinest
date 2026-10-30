@@ -1,6 +1,10 @@
 <template>
-  <div class="menu-select" :class="{ open, compact, dense, stretch, plain }" ref="rootRef">
-    <button type="button" class="menu-select__trigger" @click.stop="toggle">
+  <div
+    class="menu-select"
+    :class="{ open, compact, dense, stretch, plain, disabled }"
+    ref="rootRef"
+  >
+    <button type="button" class="menu-select__trigger" :disabled="disabled" @click.stop="toggle">
       <span class="menu-select__label">{{ currentLabel }}</span>
       <span class="menu-select__chevron" :class="{ open }" aria-hidden="true">
         <svg
@@ -69,6 +73,7 @@ const props = withDefaults(
     menuMinWidth?: number
     menuWidth?: number
     menuAlign?: 'left' | 'right'
+    disabled?: boolean
   }>(),
   {
     placeholder: '—',
@@ -81,6 +86,7 @@ const props = withDefaults(
     menuMinWidth: 0,
     menuWidth: 0,
     menuAlign: 'left',
+    disabled: false,
   },
 )
 
@@ -145,6 +151,7 @@ function placeMenu() {
 }
 
 async function toggle() {
+  if (props.disabled) return
   open.value = !open.value
   if (open.value) {
     placeMenu()
@@ -275,7 +282,8 @@ onUnmounted(() => {
 
 .menu-select__menu {
   position: fixed;
-  z-index: 4000;
+  /* Above FolderSettingsDialog / SettingsDialog overlays (z-index 5000). */
+  z-index: 6000;
   max-height: min(360px, calc(100vh - 24px));
   overflow: auto;
   padding: 6px;
@@ -342,5 +350,10 @@ onUnmounted(() => {
   padding: 6px 10px;
   font-size: 12px;
   border-radius: 4px;
+}
+
+.menu-select.disabled {
+  opacity: 0.78;
+  pointer-events: none;
 }
 </style>

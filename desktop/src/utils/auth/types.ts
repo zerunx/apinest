@@ -1,4 +1,5 @@
 export const AUTH_TYPES = [
+  'inherit',
   'none',
   'apikey',
   'basic',
@@ -13,6 +14,9 @@ export const AUTH_TYPES = [
   'awsv4',
   'ntlm',
 ] as const
+
+/** Bump when auth persistence semantics change (legacy `none` → inherit). */
+export const AUTH_PERSIST_VERSION = 2
 
 export type AuthType = (typeof AUTH_TYPES)[number]
 
@@ -194,16 +198,28 @@ export function emptyAuthConfig(type: AuthType = 'none'): AuthConfig {
 
 export type AuthPersisted = {
   type: AuthType
+  auth_version?: number
   bearer_token?: string
   basic_username?: string
   basic_password?: string
   config?: Partial<AuthConfig>
 }
 
+export type AuthFromPersistedOptions = {
+  /** Used when `raw` is missing. Interfaces default to inherit; folders to none. */
+  defaultType?: AuthType
+  /**
+   * Legacy interface saves used `none` while still merging folder auth.
+   * Map unversioned `none` → `inherit` so existing APIs keep folder auth.
+   */
+  legacyNoneAsInherit?: boolean
+}
+
 export function authConfigToPersisted(cfg: AuthConfig): AuthPersisted {
   const { type, bearerToken, basicUsername, basicPassword, ...rest } = cfg
   return {
     type,
+    auth_version: AUTH_PERSIST_VERSION,
     bearer_token: bearerToken,
     basic_username: basicUsername,
     basic_password: basicPassword,
@@ -211,13 +227,21 @@ export function authConfigToPersisted(cfg: AuthConfig): AuthPersisted {
   }
 }
 
-export function authConfigFromPersisted(raw: Record<string, unknown> | null | undefined): AuthConfig {
-  const base = emptyAuthConfig()
+export function authConfigFromPersisted(
+  raw: Record<string, unknown> | null | undefined,
+  options?: AuthFromPersistedOptions,
+): AuthConfig {
+  const defaultType = options?.defaultType ?? 'none'
+  const base = emptyAuthConfig(defaultType)
   if (!raw) return base
-  const typeRaw = String(raw.type ?? 'none')
-  const type = (AUTH_TYPES as readonly string[]).includes(typeRaw)
+  const typeRaw = String(raw.type ?? defaultType)
+  let type = (AUTH_TYPES as readonly string[]).includes(typeRaw)
     ? (typeRaw as AuthType)
-    : 'none'
+    : defaultType
+  const version = Number(raw.auth_version ?? 0)
+  if (options?.legacyNoneAsInherit && type === 'none' && version < AUTH_PERSIST_VERSION) {
+    type = 'inherit'
+  }
   const nested = (raw.config && typeof raw.config === 'object' ? raw.config : {}) as Partial<AuthConfig>
   const merged: AuthConfig = {
     ...base,

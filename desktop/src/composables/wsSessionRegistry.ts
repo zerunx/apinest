@@ -28,6 +28,7 @@ export type WsTabSession = {
 
 type WsSessionEventPayload = {
   session_id: string
+  tab_id?: string
   kind: 'connected' | 'sent' | 'message' | 'error' | 'closed'
   direction: string
   data: string
@@ -71,14 +72,6 @@ export function getWsTabSession(tabId: string): WsTabSession | undefined {
 function findTabIdBySessionId(sessionId: string): string | null {
   for (const session of byTabId.values()) {
     if (session.sessionId === sessionId) return session.tabId
-  }
-  return null
-}
-
-/** Connect result and Connected event can race; bind the in-flight tab. */
-function findConnectingTabId(): string | null {
-  for (const session of byTabId.values()) {
-    if (session.connecting && !session.sessionId) return session.tabId
   }
   return null
 }
@@ -170,13 +163,17 @@ export async function ensureWsEventListener(closedLabel: string): Promise<void> 
     eventUnlisten = await listen<WsSessionEventPayload>('ws-session-event', (event) => {
       const payload = event.payload
       if (!payload?.session_id) return
-      let tabId = findTabIdBySessionId(payload.session_id)
-      if (!tabId && payload.kind === 'connected') {
-        tabId = findConnectingTabId()
-        if (tabId) {
-          const pending = byTabId.get(tabId)
-          if (pending) pending.sessionId = payload.session_id
-        }
+      // Prefer tab_id from backend (multi-session safe); fall back to session map.
+      let tabId =
+        (payload.tab_id && byTabId.has(payload.tab_id) ? payload.tab_id : null) ||
+        findTabIdBySessionId(payload.session_id)
+      if (!tabId && payload.tab_id) {
+        // Tab may not have called ensureWsTabSession yet — create binding.
+        tabId = payload.tab_id
+        ensureWsTabSession(tabId).sessionId = payload.session_id
+      } else if (tabId) {
+        const session = byTabId.get(tabId)
+        if (session && !session.sessionId) session.sessionId = payload.session_id
       }
       if (!tabId) return
       const session = byTabId.get(tabId)

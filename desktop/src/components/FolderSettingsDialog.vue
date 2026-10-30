@@ -207,83 +207,10 @@
             </div>
           </div>
 
-          <div v-else class="panel-inner panel-auth">
+          <div v-else-if="active === 'auth'" class="panel-inner panel-auth">
             <h2>{{ t('request.authorization') }}</h2>
             <p class="muted section-hint">{{ t('folderSettings.authHint') }}</p>
-            <div class="auth-pane">
-              <div class="auth-pane__layout">
-                <div class="auth-pane__left">
-                  <span class="auth-pane__label">{{ t('request.authType') }}</span>
-                  <MenuSelect
-                    :model-value="authConfig.type"
-                    compact
-                    class="auth-pane__type"
-                    :menu-width="200"
-                    :options="authTypeOptions"
-                    @update:model-value="onAuthTypeChange"
-                  />
-                  <p v-if="authConfig.type !== 'none'" class="auth-pane__hint muted">{{ authTypeHint }}</p>
-                </div>
-                <div class="auth-pane__divider" />
-                <div class="auth-pane__right">
-                  <template v-if="authConfig.type === 'none'">
-                    <span class="auth-pane__label auth-pane__label--spacer" aria-hidden="true">&nbsp;</span>
-                    <p class="auth-pane__hint auth-pane__hint--none muted">{{ t('request.authNoneHint') }}</p>
-                  </template>
-                  <template v-else>
-                    <div class="auth-pane__fields">
-                      <template v-for="field in authFields" :key="String(field.key)">
-                        <label
-                          v-if="field.kind === 'checkbox'"
-                          class="auth-pane__check"
-                        >
-                          <input
-                            :checked="authBool(field.key)"
-                            type="checkbox"
-                            @change="
-                              setAuthBool(field.key, ($event.target as HTMLInputElement).checked)
-                            "
-                          />
-                          <span>{{ t(field.labelKey) }}</span>
-                        </label>
-                        <template v-else>
-                          <span class="auth-pane__label">{{ t(field.labelKey) }}</span>
-                          <MenuSelect
-                            v-if="field.kind === 'select'"
-                            :model-value="authString(field.key)"
-                            compact
-                            class="auth-pane__input"
-                            :menu-width="200"
-                            :options="authFieldSelectOptions(field)"
-                            @update:model-value="(v) => setAuthField(field.key, v)"
-                          />
-                          <textarea
-                            v-else-if="field.kind === 'textarea'"
-                            class="input auth-pane__textarea"
-                            :rows="field.rows ?? 4"
-                            :value="authString(field.key)"
-                            :placeholder="field.placeholderKey ? t(field.placeholderKey) : ''"
-                            @input="
-                              setAuthField(field.key, ($event.target as HTMLTextAreaElement).value)
-                            "
-                          />
-                          <input
-                            v-else
-                            class="input auth-pane__input"
-                            :type="field.kind === 'password' ? 'password' : 'text'"
-                            :value="authString(field.key)"
-                            :placeholder="field.placeholderKey ? t(field.placeholderKey) : ''"
-                            @input="
-                              setAuthField(field.key, ($event.target as HTMLInputElement).value)
-                            "
-                          />
-                        </template>
-                      </template>
-                    </div>
-                  </template>
-                </div>
-              </div>
-            </div>
+            <AuthPane v-model="authConfig" :allow-inherit="false" />
             <div class="actions">
               <button class="btn" type="button" :disabled="saving" @click="close">
                 {{ t('common.cancel') }}
@@ -310,19 +237,12 @@ import { invoke } from '@tauri-apps/api/core'
 import { useI18n } from '../i18n'
 import { useToast } from '../composables/useToast'
 import { useOverlayDismiss } from '../composables/useOverlayDismiss'
-import MenuSelect from './MenuSelect.vue'
+import AuthPane from './AuthPane.vue'
 import {
-  AUTH_FIELDS,
-  AUTH_TYPE_HINT_KEYS,
-  AUTH_TYPE_LABEL_KEYS,
-  AUTH_TYPE_PRIMARY,
-  AUTH_TYPE_SECONDARY,
   authConfigFromPersisted,
   authConfigToPersisted,
   emptyAuthConfig,
   type AuthConfig,
-  type AuthFieldDef,
-  type AuthType,
 } from '../utils/auth'
 import type { HeaderPair } from '../types'
 
@@ -364,49 +284,6 @@ type HttpVersion = 'auto' | 'http1.1' | 'http2'
 const httpVersion = ref<HttpVersion>('auto')
 const saving = ref(false)
 const headerGrid = '40px minmax(0, 1fr) minmax(0, 1.2fr) 40px'
-
-const authTypeOptions = computed(() => {
-  const primary = AUTH_TYPE_PRIMARY.map((value) => ({
-    value,
-    label: t(AUTH_TYPE_LABEL_KEYS[value]),
-  }))
-  const secondary = AUTH_TYPE_SECONDARY.map((value) => ({
-    value,
-    label: t(AUTH_TYPE_LABEL_KEYS[value]),
-  }))
-  return [...primary, { separator: true }, ...secondary]
-})
-
-const authFields = computed(() => AUTH_FIELDS[authConfig.type] ?? [])
-const authTypeHint = computed(() => t(AUTH_TYPE_HINT_KEYS[authConfig.type]))
-
-function onAuthTypeChange(value: string | number | null) {
-  authConfig.type = String(value ?? 'none') as AuthType
-}
-
-function authFieldSelectOptions(field: AuthFieldDef) {
-  return (field.options ?? []).map((o) => ({
-    value: o.value,
-    label: t(o.labelKey),
-  }))
-}
-
-function authString(key: keyof AuthConfig): string {
-  const v = authConfig[key]
-  return v == null ? '' : String(v)
-}
-
-function authBool(key: keyof AuthConfig): boolean {
-  return Boolean(authConfig[key])
-}
-
-function setAuthField(key: keyof AuthConfig, value: string | number | null) {
-  ;(authConfig as Record<string, unknown>)[key as string] = value == null ? '' : String(value)
-}
-
-function setAuthBool(key: keyof AuthConfig, value: boolean) {
-  ;(authConfig as Record<string, unknown>)[key as string] = value
-}
 
 function resetAuthConfig() {
   Object.assign(authConfig, emptyAuthConfig())
@@ -770,116 +647,10 @@ async function onSave() {
   box-sizing: border-box;
 }
 
-.auth-pane {
+.panel-auth :deep(.auth-pane) {
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
   margin-bottom: 8px;
-}
-
-.auth-pane__layout {
-  flex: 1;
-  display: flex;
-  align-items: stretch;
-  min-height: 0;
-}
-
-.auth-pane__left {
-  width: 240px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-right: 16px;
-}
-
-.auth-pane__type {
-  width: 200px;
-  max-width: 100%;
-  flex-shrink: 0;
-}
-
-.auth-pane__type :deep(.menu-select) {
-  width: 100%;
-}
-
-.auth-pane__divider {
-  width: 1px;
-  flex-shrink: 0;
-  align-self: stretch;
-  margin: 10px 0;
-  background: var(--color-border);
-}
-
-.auth-pane__right {
-  flex: 1;
-  min-width: 0;
-  max-width: 480px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-left: 16px;
-  overflow: auto;
-}
-
-.auth-pane__fields {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-bottom: 12px;
-}
-
-.auth-pane__label {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 20px;
-  color: var(--color-text);
-}
-
-.auth-pane__label--spacer {
-  visibility: hidden;
-  user-select: none;
-}
-
-.auth-pane__hint {
-  margin: 2px 0 0;
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.auth-pane__hint--none {
-  margin: 0;
-  line-height: 34px;
-}
-
-.auth-pane__input {
-  width: 100%;
-  max-width: 480px;
-  box-sizing: border-box;
-}
-
-.auth-pane__textarea {
-  width: 100%;
-  max-width: 480px;
-  min-height: 72px;
-  resize: vertical;
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  font-size: 12px;
-  line-height: 1.45;
-  padding: 8px 10px;
-  box-sizing: border-box;
-}
-
-.auth-pane__check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--color-text);
-  cursor: pointer;
-  user-select: none;
 }
 
 .section-hint {
