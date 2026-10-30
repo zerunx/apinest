@@ -116,13 +116,6 @@ function goRegister() {
   })
 }
 
-function goLogin() {
-  router.push({
-    path: '/login',
-    query: { redirect: route.fullPath },
-  })
-}
-
 onMounted(async () => {
   if (getAccessToken()) {
     await bootstrap()
@@ -205,10 +198,6 @@ onMounted(async () => {
           {{ t('invite.noAccount') }}
           <button type="button" class="invite-accept-view__link" @click="goRegister">
             {{ t('invite.registerNow') }}
-          </button>
-          <span class="invite-accept-view__sep">·</span>
-          <button type="button" class="invite-accept-view__link" @click="goLogin">
-            {{ t('invite.useOtherAccount') }}
           </button>
         </p>
       </template>
@@ -309,10 +298,5 @@ onMounted(async () => {
   font-size: 14px;
   cursor: pointer;
   padding: 0;
-}
-
-.invite-accept-view__sep {
-  margin: 0 6px;
-  color: #cbd5e1;
 }
 </style>

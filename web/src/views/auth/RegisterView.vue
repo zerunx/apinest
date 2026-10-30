@@ -4,10 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import type { FormInstance, FormRules } from 'element-plus'
 import { ElMessage } from 'element-plus'
 import { useAuth } from '@/composables/useAuth'
+import { useLocale } from '@/composables/useLocale'
 
 const router = useRouter()
 const route = useRoute()
 const { register } = useAuth()
+const { t } = useLocale()
 
 const formRef = ref<FormInstance>()
 const loading = ref(false)
@@ -22,28 +24,28 @@ const form = reactive({
 
 const validateConfirmPassword = (_rule: unknown, value: string, callback: (error?: Error) => void) => {
   if (value !== form.password) {
-    callback(new Error('两次输入的密码不一致'))
+    callback(new Error(t('auth.register.passwordMismatch')))
     return
   }
   callback()
 }
 
 const rules: FormRules = {
-  name: [{ required: true, message: '请输入名称', trigger: 'blur' }],
+  name: [{ required: true, message: () => t('auth.register.nameRequired'), trigger: 'blur' }],
   account: [
-    { required: true, message: '请输入账号', trigger: 'blur' },
-    { min: 3, max: 50, message: '账号长度为 3-50 个字符', trigger: 'blur' },
+    { required: true, message: () => t('auth.register.accountRequired'), trigger: 'blur' },
+    { min: 3, max: 50, message: () => t('auth.register.accountLength'), trigger: 'blur' },
   ],
   email: [
-    { required: true, message: '请输入邮箱', trigger: 'blur' },
-    { type: 'email', message: '邮箱格式不正确', trigger: 'blur' },
+    { required: true, message: () => t('auth.register.emailRequired'), trigger: 'blur' },
+    { type: 'email', message: () => t('auth.register.emailInvalid'), trigger: 'blur' },
   ],
   password: [
-    { required: true, message: '请输入密码', trigger: 'blur' },
-    { min: 6, message: '密码至少 6 位', trigger: 'blur' },
+    { required: true, message: () => t('auth.register.passwordRequired'), trigger: 'blur' },
+    { min: 6, message: () => t('auth.register.passwordMin'), trigger: 'blur' },
   ],
   confirm_password: [
-    { required: true, message: '请再次输入密码', trigger: 'blur' },
+    { required: true, message: () => t('auth.register.confirmPasswordRequired'), trigger: 'blur' },
     { validator: validateConfirmPassword, trigger: 'blur' },
   ],
 }
@@ -60,11 +62,11 @@ async function handleSubmit() {
   loading.value = true
   try {
     await register(form)
-    ElMessage.success('注册成功')
+    ElMessage.success(t('auth.register.success'))
     const redirect = (route.query.redirect as string) || '/home'
     router.push(redirect)
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '注册失败')
+    ElMessage.error(error instanceof Error ? error.message : t('auth.register.failed'))
   } finally {
     loading.value = false
   }
@@ -73,44 +75,49 @@ async function handleSubmit() {
 
 <template>
   <div class="register-view">
-    <h2>注册账号</h2>
-    <p class="register-view__desc">创建 ApiNest 账号，注册后可创建工作空间并协作开发 API。</p>
+    <h2>{{ t('auth.register.title') }}</h2>
+    <p class="register-view__desc">{{ t('auth.register.desc') }}</p>
 
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent>
-      <el-form-item label="名称" prop="name">
-        <el-input v-model="form.name" placeholder="显示名称" />
+      <el-form-item :label="t('auth.register.name')" prop="name">
+        <el-input v-model="form.name" :placeholder="t('auth.register.namePlaceholder')" />
       </el-form-item>
 
-      <el-form-item label="账号" prop="account">
-        <el-input v-model="form.account" placeholder="登录账号，支持字母、数字、下划线" />
+      <el-form-item :label="t('auth.register.account')" prop="account">
+        <el-input v-model="form.account" :placeholder="t('auth.register.accountPlaceholder')" />
       </el-form-item>
 
-      <el-form-item label="邮箱" prop="email">
-        <el-input v-model="form.email" placeholder="example@email.com" />
+      <el-form-item :label="t('auth.register.email')" prop="email">
+        <el-input v-model="form.email" :placeholder="t('auth.register.emailPlaceholder')" />
       </el-form-item>
 
-      <el-form-item label="密码" prop="password">
-        <el-input v-model="form.password" type="password" show-password placeholder="至少 6 位" />
+      <el-form-item :label="t('auth.register.password')" prop="password">
+        <el-input
+          v-model="form.password"
+          type="password"
+          show-password
+          :placeholder="t('auth.register.passwordPlaceholder')"
+        />
       </el-form-item>
 
-      <el-form-item label="确认密码" prop="confirm_password">
+      <el-form-item :label="t('auth.register.confirmPassword')" prop="confirm_password">
         <el-input
           v-model="form.confirm_password"
           type="password"
           show-password
-          placeholder="再次输入密码"
+          :placeholder="t('auth.register.confirmPasswordPlaceholder')"
           @keyup.enter="handleSubmit"
         />
       </el-form-item>
 
       <el-button type="primary" class="register-view__submit" :loading="loading" @click="handleSubmit">
-        注册
+        {{ t('auth.register.submit') }}
       </el-button>
     </el-form>
 
     <p class="register-view__footer">
-      已有账号？
-      <router-link to="/login">返回登录</router-link>
+      {{ t('auth.register.hasAccount') }}
+      <router-link to="/login">{{ t('auth.register.backToLogin') }}</router-link>
     </p>
   </div>
 </template>
@@ -128,6 +135,7 @@ async function handleSubmit() {
   color: #64748b;
   font-size: 14px;
   line-height: 1.5;
+  text-wrap: pretty;
 }
 
 .register-view__submit {
@@ -140,5 +148,6 @@ async function handleSubmit() {
   text-align: center;
   color: #64748b;
   font-size: 14px;
+  white-space: nowrap;
 }
 </style>

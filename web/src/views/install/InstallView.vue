@@ -9,37 +9,45 @@
       <div class="install-topbar__inner">
         <img class="install-logo app-logo" src="/nest.png" alt="ApiNest" />
         <div class="install-topbar__text">
-          <h1>ApiNest 安装向导</h1>
-          <p>开源 API 协作管理平台 · 首次部署请完成以下配置</p>
+          <h1>{{ t('install.title') }}</h1>
+          <p>{{ t('install.subtitle') }}</p>
         </div>
       </div>
     </header>
 
     <main class="install-main">
       <el-card v-if="alreadyInstalled" class="install-card" shadow="never">
-        <el-result icon="success" title="系统已安装" sub-title="ApiNest 已完成初始化，请前往登录页面使用。">
+        <el-result
+          icon="success"
+          :title="t('install.alreadyInstalledTitle')"
+          :sub-title="t('install.alreadyInstalledDesc')"
+        >
           <template #extra>
-            <el-button type="primary" @click="goLogin">前往登录</el-button>
+            <el-button type="primary" @click="goLogin">{{ t('install.goLogin') }}</el-button>
           </template>
         </el-result>
       </el-card>
 
       <el-card v-else-if="installCredentials" class="install-card install-success" shadow="never">
-        <el-result icon="success" title="安装成功" sub-title="请妥善保管以下账号信息，关闭页面后将无法再次查看明文密码。">
+        <el-result
+          icon="success"
+          :title="t('install.successTitle')"
+          :sub-title="t('install.successDesc')"
+        >
           <template #extra>
             <div class="install-credentials">
               <section class="install-credentials__section">
-                <h3>平台管理员</h3>
-                <p class="install-credentials__hint">用于登录 ApiNest 管理后台。</p>
+                <h3>{{ t('install.adminSection') }}</h3>
+                <p class="install-credentials__hint">{{ t('install.adminHint') }}</p>
 
                 <div
                   class="install-credentials__row install-credentials__row--clickable"
                   @click="copyText(installCredentials.admin.username)"
                 >
-                  <span class="install-credentials__label">用户名</span>
+                  <span class="install-credentials__label">{{ t('install.username') }}</span>
                   <code>{{ installCredentials.admin.username }}</code>
                   <el-button text type="primary" @click.stop="copyText(installCredentials.admin.username)">
-                    复制
+                    {{ t('install.copy') }}
                   </el-button>
                 </div>
 
@@ -47,28 +55,26 @@
                   class="install-credentials__row install-credentials__row--clickable"
                   @click="copyText(installCredentials.admin.password)"
                 >
-                  <span class="install-credentials__label">密码</span>
+                  <span class="install-credentials__label">{{ t('install.password') }}</span>
                   <code>{{ installCredentials.admin.password }}</code>
                   <el-button text type="primary" @click.stop="copyText(installCredentials.admin.password)">
-                    复制
+                    {{ t('install.copy') }}
                   </el-button>
                 </div>
               </section>
 
               <section class="install-credentials__section">
-                <h3>应用数据库账号</h3>
-                <p class="install-credentials__hint">
-                  平台日常连接数据库使用，凭据已写入 <code>runtime/config.yaml</code>。
-                </p>
+                <h3>{{ t('install.dbSection') }}</h3>
+                <p class="install-credentials__hint">{{ t('install.dbHint') }}</p>
 
                 <div
                   class="install-credentials__row install-credentials__row--clickable"
                   @click="copyText(installCredentials.database.username)"
                 >
-                  <span class="install-credentials__label">用户名</span>
+                  <span class="install-credentials__label">{{ t('install.username') }}</span>
                   <code>{{ installCredentials.database.username }}</code>
                   <el-button text type="primary" @click.stop="copyText(installCredentials.database.username)">
-                    复制
+                    {{ t('install.copy') }}
                   </el-button>
                 </div>
 
@@ -76,16 +82,16 @@
                   class="install-credentials__row install-credentials__row--clickable"
                   @click="copyText(installCredentials.database.password)"
                 >
-                  <span class="install-credentials__label">密码</span>
+                  <span class="install-credentials__label">{{ t('install.password') }}</span>
                   <code>{{ installCredentials.database.password }}</code>
                   <el-button text type="primary" @click.stop="copyText(installCredentials.database.password)">
-                    复制
+                    {{ t('install.copy') }}
                   </el-button>
                 </div>
               </section>
             </div>
 
-            <el-button type="primary" size="large" @click="goLogin">前往登录</el-button>
+            <el-button type="primary" size="large" @click="goLogin">{{ t('install.goLogin') }}</el-button>
           </template>
         </el-result>
       </el-card>
@@ -99,31 +105,30 @@
         class="install-form"
         @submit.prevent
       >
-        <!-- 数据库配置 -->
         <el-card class="install-block" shadow="never">
           <div class="install-block__head">
             <span class="install-block__index">01</span>
             <div>
-              <h2>数据库连接</h2>
-              <p>填写 PostgreSQL 服务信息。安装完成后，平台将使用自动创建的专用账号连接数据库。</p>
+              <h2>{{ t('install.stepDbTitle') }}</h2>
+              <p>{{ t('install.stepDbDesc') }}</p>
             </div>
           </div>
 
           <div class="form-section">
-            <h3 class="form-section__title">服务信息</h3>
+            <h3 class="form-section__title">{{ t('install.serviceInfo') }}</h3>
             <div class="form-grid">
-              <el-form-item label="数据库类型" prop="database.driver" class="form-grid__full">
+              <el-form-item :label="t('install.dbDriver')" prop="database.driver" class="form-grid__full">
                 <el-select v-model="form.database.driver" popper-class="install-popper">
                   <el-option label="PostgreSQL" value="postgres" />
-                  <el-option label="MySQL（即将支持）" value="mysql" disabled />
+                  <el-option :label="t('install.mysqlSoon')" value="mysql" disabled />
                 </el-select>
               </el-form-item>
 
-              <el-form-item label="主机地址" prop="database.host">
-                <el-input v-model="form.database.host" placeholder="localhost 或数据库 IP / 域名" />
+              <el-form-item :label="t('install.host')" prop="database.host">
+                <el-input v-model="form.database.host" :placeholder="t('install.hostPlaceholder')" />
               </el-form-item>
 
-              <el-form-item label="端口" prop="database.port">
+              <el-form-item :label="t('install.port')" prop="database.port">
                 <el-input-number
                   v-model="form.database.port"
                   :min="1"
@@ -133,143 +138,139 @@
                 />
               </el-form-item>
 
-              <el-form-item label="数据库名" prop="database.name" class="form-grid__full">
-                <el-input v-model="form.database.name" placeholder="例如 nest" />
+              <el-form-item :label="t('install.dbName')" prop="database.name" class="form-grid__full">
+                <el-input v-model="form.database.name" :placeholder="t('install.dbNamePlaceholder')" />
               </el-form-item>
 
-              <el-form-item label="SSL 模式" prop="database.ssl_mode" class="form-grid__full">
+              <el-form-item :label="t('install.sslMode')" prop="database.ssl_mode" class="form-grid__full">
                 <el-select v-model="form.database.ssl_mode" popper-class="install-popper">
-                  <el-option label="disable — 不使用 SSL（内网/本地推荐）" value="disable" />
-                  <el-option label="require — 使用 SSL，不校验证书" value="require" />
-                  <el-option label="verify-ca — 使用 SSL 并校验 CA" value="verify-ca" />
-                  <el-option label="verify-full — 使用 SSL 并校验 CA 与主机名" value="verify-full" />
+                  <el-option :label="t('install.sslDisable')" value="disable" />
+                  <el-option :label="t('install.sslRequire')" value="require" />
+                  <el-option :label="t('install.sslVerifyCa')" value="verify-ca" />
+                  <el-option :label="t('install.sslVerifyFull')" value="verify-full" />
                 </el-select>
               </el-form-item>
             </div>
           </div>
 
           <div class="form-section">
-            <h3 class="form-section__title">安装用超级用户</h3>
-            <p class="form-section__desc">
-              需要具备创建数据库、创建用户等权限的账号，仅用于本次安装，不会写入配置文件。
-            </p>
+            <h3 class="form-section__title">{{ t('install.superuserTitle') }}</h3>
+            <p class="form-section__desc">{{ t('install.superuserDesc') }}</p>
             <div class="form-grid">
-              <el-form-item label="超级用户名" prop="database.user">
-                <el-input v-model="form.database.user" placeholder="例如: postgres" />
+              <el-form-item :label="t('install.superuserName')" prop="database.user">
+                <el-input v-model="form.database.user" :placeholder="t('install.superuserNamePlaceholder')" />
               </el-form-item>
 
-              <el-form-item label="超级用户密码" prop="database.password">
+              <el-form-item :label="t('install.superuserPassword')" prop="database.password">
                 <div class="password-field">
                   <el-input
                     v-model="form.database.password"
                     type="password"
                     show-password
-                    placeholder="超级用户密码"
+                    :placeholder="t('install.superuserPasswordPlaceholder')"
                   />
-                  <el-button class="install-action-btn" :loading="testing" @click="handleTestConnection">测试连接</el-button>
+                  <el-button class="install-action-btn" :loading="testing" @click="handleTestConnection">
+                    {{ t('install.testConnection') }}
+                  </el-button>
                 </div>
               </el-form-item>
             </div>
           </div>
 
           <div class="form-section">
-            <h3 class="form-section__title">应用数据库用户</h3>
-            <p class="form-section__desc">
-              平台日常连接数据库使用的专用账号，可按需修改。
-            </p>
+            <h3 class="form-section__title">{{ t('install.appDbTitle') }}</h3>
+            <p class="form-section__desc">{{ t('install.appDbDesc') }}</p>
             <div class="form-grid">
-              <el-form-item label="用户名" prop="app_database.username">
-                <el-input v-model="form.app_database.username" placeholder="例如 nest" />
+              <el-form-item :label="t('install.appUsername')" prop="app_database.username">
+                <el-input v-model="form.app_database.username" :placeholder="t('install.appUsernamePlaceholder')" />
               </el-form-item>
 
-              <el-form-item label="密码" prop="app_database.password">
+              <el-form-item :label="t('install.appPassword')" prop="app_database.password">
                 <div class="password-field">
                   <el-input
                     v-model="form.app_database.password"
                     type="password"
                     show-password
-                    placeholder="至少 6 位"
+                    :placeholder="t('install.appPasswordPlaceholder')"
                   />
-                  <el-button class="install-action-btn" @click="regenerateAppPassword">重新生成</el-button>
+                  <el-button class="install-action-btn" @click="regenerateAppPassword">
+                    {{ t('install.regenerate') }}
+                  </el-button>
                 </div>
               </el-form-item>
             </div>
           </div>
-
         </el-card>
 
-        <!-- 管理员账号 -->
         <el-card class="install-block" shadow="never">
           <div class="install-block__head">
             <span class="install-block__index">02</span>
             <div>
-              <h2>管理员账号</h2>
-              <p>平台登录用的超级管理员，与上面的数据库超级用户无关。</p>
+              <h2>{{ t('install.stepAdminTitle') }}</h2>
+              <p>{{ t('install.stepAdminDesc') }}</p>
             </div>
           </div>
 
           <div class="form-grid">
-            <el-form-item label="用户名" prop="admin.username" class="form-grid__full">
-              <el-input v-model="form.admin.username" placeholder="3-50 个字符" />
+            <el-form-item :label="t('install.adminUsername')" prop="admin.username" class="form-grid__full">
+              <el-input v-model="form.admin.username" :placeholder="t('install.adminUsernamePlaceholder')" />
             </el-form-item>
 
-            <el-form-item label="登录密码" prop="admin.password">
+            <el-form-item :label="t('install.adminPassword')" prop="admin.password">
               <el-input
                 v-model="form.admin.password"
                 type="password"
                 show-password
-                placeholder="至少 6 位"
+                :placeholder="t('install.adminPasswordPlaceholder')"
               />
             </el-form-item>
 
-            <el-form-item label="确认密码" prop="admin.confirm_password">
+            <el-form-item :label="t('install.adminConfirmPassword')" prop="admin.confirm_password">
               <el-input
                 v-model="form.admin.confirm_password"
                 type="password"
                 show-password
-                placeholder="再次输入密码"
+                :placeholder="t('install.adminConfirmPasswordPlaceholder')"
               />
             </el-form-item>
           </div>
         </el-card>
 
-        <!-- 确认安装 -->
         <el-card class="install-block" shadow="never">
           <div class="install-block__head">
             <span class="install-block__index">03</span>
             <div>
-              <h2>确认安装</h2>
-              <p>请确认以下配置信息，提交后将初始化数据库并创建管理员账号。</p>
+              <h2>{{ t('install.stepConfirmTitle') }}</h2>
+              <p>{{ t('install.stepConfirmDesc') }}</p>
             </div>
           </div>
 
           <div class="form-grid">
-            <el-form-item label="站点域名" prop="site_url" class="form-grid__full">
-              <el-input
-                v-model="form.site_url"
-                placeholder="例如 https://api.example.com，用于邀请链接和分享"
-              />
+            <el-form-item :label="t('install.siteUrl')" prop="site_url" class="form-grid__full">
+              <el-input v-model="form.site_url" :placeholder="t('install.siteUrlPlaceholder')" />
             </el-form-item>
           </div>
 
           <el-descriptions :column="2" border class="install-summary">
-            <el-descriptions-item label="站点域名">{{ form.site_url }}</el-descriptions-item>
-            <el-descriptions-item label="平台管理员">{{ form.admin.username }}</el-descriptions-item>
-            <el-descriptions-item label="数据库类型">
+            <el-descriptions-item :label="t('install.summarySiteUrl')">{{ form.site_url }}</el-descriptions-item>
+            <el-descriptions-item :label="t('install.summaryAdmin')">{{ form.admin.username }}</el-descriptions-item>
+            <el-descriptions-item :label="t('install.summaryDbDriver')">
               {{ form.database.driver === 'postgres' ? 'PostgreSQL' : form.database.driver }}
             </el-descriptions-item>
-            <el-descriptions-item label="SSL 模式">{{ form.database.ssl_mode }}</el-descriptions-item>
-            <el-descriptions-item label="主机地址">
+            <el-descriptions-item :label="t('install.summarySsl')">{{ form.database.ssl_mode }}</el-descriptions-item>
+            <el-descriptions-item :label="t('install.summaryHost')">
               {{ form.database.host }}:{{ form.database.port }}
             </el-descriptions-item>
-            <el-descriptions-item label="数据库名">{{ form.database.name }}</el-descriptions-item>
-            <el-descriptions-item label="应用数据库用户">{{ form.app_database.username }}</el-descriptions-item>
-            <el-descriptions-item label="应用用户密码">已设置（见上方表单）</el-descriptions-item>
-            <el-descriptions-item label="安装用超级用户">{{ form.database.user }}</el-descriptions-item>
+            <el-descriptions-item :label="t('install.summaryDbName')">{{ form.database.name }}</el-descriptions-item>
+            <el-descriptions-item :label="t('install.summaryAppUser')">{{ form.app_database.username }}</el-descriptions-item>
+            <el-descriptions-item :label="t('install.summaryAppPassword')">
+              {{ t('install.summaryAppPasswordSet') }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('install.summarySuperuser')">{{ form.database.user }}</el-descriptions-item>
           </el-descriptions>
 
           <el-alert
-            title="安装完成后，超级用户凭据不会被保存；应用数据库账号密码将写入 runtime/config.yaml。"
+            :title="t('install.alertNote')"
             type="info"
             show-icon
             :closable="false"
@@ -278,7 +279,7 @@
 
           <div class="install-submit">
             <el-button type="primary" size="large" :loading="submitting" @click="handleSubmit">
-              开始安装
+              {{ t('install.startInstall') }}
             </el-button>
           </div>
         </el-card>
@@ -299,6 +300,9 @@ import { ElMessage } from 'element-plus'
 import { markAppInstalled } from '@/router'
 import { fetchInstallStatus, submitInstall, testDatabaseConnection } from '@/api/install'
 import type { InstallCredentials, InstallPayload } from '@/types/install'
+import { useLocale } from '@/composables/useLocale'
+
+const { t } = useLocale()
 
 function generateRandomPassword(length = 24): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
@@ -309,11 +313,11 @@ function generateRandomPassword(length = 24): string {
 
 const validateAppDBUsername = (_rule: unknown, value: string, callback: (error?: Error) => void) => {
   if (!/^[a-z][a-z0-9_]*$/.test(value)) {
-    callback(new Error('需以小写字母开头，仅包含小写字母、数字和下划线'))
+    callback(new Error(t('install.appUsernameInvalid')))
     return
   }
   if (value === form.database.user) {
-    callback(new Error('不能与超级用户名相同'))
+    callback(new Error(t('install.appUsernameSameAsSuper')))
     return
   }
   callback()
@@ -355,40 +359,40 @@ function regenerateAppPassword() {
 
 const validateConfirmPassword = (_rule: unknown, value: string, callback: (error?: Error) => void) => {
   if (value !== form.admin.password) {
-    callback(new Error('两次输入的密码不一致'))
+    callback(new Error(t('install.passwordMismatch')))
     return
   }
   callback()
 }
 
 const rules: FormRules = {
-  site_url: [{ required: true, message: '请输入站点域名', trigger: 'blur' }],
-  'database.driver': [{ required: true, message: '请选择数据库类型', trigger: 'change' }],
-  'database.host': [{ required: true, message: '请输入主机地址', trigger: 'blur' }],
-  'database.port': [{ required: true, message: '请输入端口', trigger: 'change' }],
-  'database.name': [{ required: true, message: '请输入数据库名', trigger: 'blur' }],
-  'database.user': [{ required: true, message: '请输入超级用户名', trigger: 'blur' }],
-  'database.password': [{ required: true, message: '请输入超级用户密码', trigger: 'blur' }],
-  'database.ssl_mode': [{ required: true, message: '请选择 SSL 模式', trigger: 'change' }],
+  site_url: [{ required: true, message: () => t('install.siteUrlRequired'), trigger: 'blur' }],
+  'database.driver': [{ required: true, message: () => t('install.driverRequired'), trigger: 'change' }],
+  'database.host': [{ required: true, message: () => t('install.hostRequired'), trigger: 'blur' }],
+  'database.port': [{ required: true, message: () => t('install.portRequired'), trigger: 'change' }],
+  'database.name': [{ required: true, message: () => t('install.dbNameRequired'), trigger: 'blur' }],
+  'database.user': [{ required: true, message: () => t('install.superuserRequired'), trigger: 'blur' }],
+  'database.password': [{ required: true, message: () => t('install.superuserPasswordRequired'), trigger: 'blur' }],
+  'database.ssl_mode': [{ required: true, message: () => t('install.sslRequired'), trigger: 'change' }],
   'app_database.username': [
-    { required: true, message: '请输入应用数据库用户名', trigger: 'blur' },
-    { min: 1, max: 63, message: '用户名长度不能超过 63 个字符', trigger: 'blur' },
+    { required: true, message: () => t('install.appUsernameRequired'), trigger: 'blur' },
+    { min: 1, max: 63, message: () => t('install.appUsernameLength'), trigger: 'blur' },
     { validator: validateAppDBUsername, trigger: 'blur' },
   ],
   'app_database.password': [
-    { required: true, message: '请输入应用数据库密码', trigger: 'blur' },
-    { min: 6, message: '密码至少 6 位', trigger: 'blur' },
+    { required: true, message: () => t('install.appPasswordRequired'), trigger: 'blur' },
+    { min: 6, message: () => t('install.passwordMin'), trigger: 'blur' },
   ],
   'admin.username': [
-    { required: true, message: '请输入管理员用户名', trigger: 'blur' },
-    { min: 3, max: 50, message: '用户名长度为 3-50 个字符', trigger: 'blur' },
+    { required: true, message: () => t('install.adminUsernameRequired'), trigger: 'blur' },
+    { min: 3, max: 50, message: () => t('install.adminUsernameLength'), trigger: 'blur' },
   ],
   'admin.password': [
-    { required: true, message: '请输入登录密码', trigger: 'blur' },
-    { min: 6, message: '密码至少 6 位', trigger: 'blur' },
+    { required: true, message: () => t('install.adminPasswordRequired'), trigger: 'blur' },
+    { min: 6, message: () => t('install.passwordMin'), trigger: 'blur' },
   ],
   'admin.confirm_password': [
-    { required: true, message: '请再次输入密码', trigger: 'blur' },
+    { required: true, message: () => t('install.confirmPasswordRequired'), trigger: 'blur' },
     { validator: validateConfirmPassword, trigger: 'blur' },
   ],
 }
@@ -433,9 +437,9 @@ async function validateFields(fields: readonly string[]) {
 async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text)
-    ElMessage.success('已复制到剪贴板')
+    ElMessage.success(t('install.copied'))
   } catch {
-    ElMessage.error('复制失败，请手动复制')
+    ElMessage.error(t('install.copyFailed'))
   }
 }
 
@@ -446,9 +450,9 @@ async function handleTestConnection() {
   testing.value = true
   try {
     const result = await testDatabaseConnection(form.database)
-    ElMessage.success(result.message || '数据库连接成功')
+    ElMessage.success(result.message || t('install.connectionSuccess'))
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '连接失败')
+    ElMessage.error(error instanceof Error ? error.message : t('install.connectionFailed'))
   } finally {
     testing.value = false
   }
@@ -457,7 +461,7 @@ async function handleTestConnection() {
 async function handleSubmit() {
   const valid = await validateFields(allFields)
   if (!valid) {
-    ElMessage.warning('请检查表单填写是否完整')
+    ElMessage.warning(t('install.formIncomplete'))
     return
   }
 
@@ -475,9 +479,9 @@ async function handleSubmit() {
       },
     }
     markAppInstalled()
-    ElMessage.success('安装成功')
+    ElMessage.success(t('install.installSuccess'))
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '安装失败')
+    ElMessage.error(error instanceof Error ? error.message : t('install.installFailed'))
   } finally {
     submitting.value = false
   }
@@ -496,7 +500,7 @@ onMounted(async () => {
       markAppInstalled()
     }
   } catch {
-    // 后端未启动时仍展示安装表单
+    // Show install form when backend is unavailable
   }
 })
 </script>
@@ -535,7 +539,6 @@ onMounted(async () => {
   color: var(--color-text);
 }
 
-/* ── 文本输入框（不含下拉框） ── */
 .install-form :deep(.el-input .el-input__wrapper) {
   background-color: #ffffff !important;
   box-shadow: 0 0 0 1px var(--color-border) inset !important;
@@ -551,7 +554,6 @@ onMounted(async () => {
   -webkit-text-fill-color: var(--color-text-secondary) !important;
 }
 
-/* ── 下拉框：占位符浅色，选中值为深色 ── */
 .install-form :deep(.el-select .el-select__placeholder.is-transparent) {
   color: var(--color-text-secondary);
 }
@@ -647,12 +649,15 @@ onMounted(async () => {
   font-size: 22px;
   font-weight: 700;
   line-height: 1.3;
+  white-space: nowrap;
 }
 
 .install-topbar__text p {
   margin: 0;
   color: var(--color-text-secondary);
   font-size: 13px;
+  line-height: 1.45;
+  text-wrap: pretty;
 }
 
 .install-main {
@@ -715,6 +720,7 @@ onMounted(async () => {
   color: var(--color-text-secondary);
   font-size: 13px;
   line-height: 1.5;
+  text-wrap: pretty;
 }
 
 .form-section {
@@ -733,6 +739,7 @@ onMounted(async () => {
   font-size: 13px;
   color: var(--color-text-secondary);
   line-height: 1.5;
+  text-wrap: pretty;
 }
 
 .form-section__desc code {
@@ -775,6 +782,7 @@ onMounted(async () => {
   background-color: #ffffff !important;
   border-color: #e2e8f0 !important;
   color: #1e293b !important;
+  white-space: nowrap;
 }
 
 .password-field :deep(.install-action-btn.el-button:hover),
@@ -793,6 +801,7 @@ onMounted(async () => {
   color: var(--color-text);
   padding-bottom: 6px;
   line-height: 1.4;
+  white-space: nowrap;
 }
 
 .install-form :deep(.el-select),
@@ -812,6 +821,11 @@ onMounted(async () => {
 
 .install-alert {
   margin-bottom: 24px;
+}
+
+.install-alert :deep(.el-alert__title) {
+  line-height: 1.5;
+  text-wrap: pretty;
 }
 
 .install-submit {
@@ -853,6 +867,7 @@ onMounted(async () => {
   font-size: 13px;
   color: var(--color-text-secondary);
   line-height: 1.5;
+  text-wrap: pretty;
 }
 
 .install-credentials__hint code {
@@ -895,9 +910,10 @@ onMounted(async () => {
 
 .install-credentials__label {
   flex-shrink: 0;
-  width: 56px;
+  min-width: 72px;
   font-size: 13px;
   color: var(--color-text-secondary);
+  white-space: nowrap;
 }
 
 .install-credentials__row code {
@@ -914,6 +930,7 @@ onMounted(async () => {
   text-align: center;
   color: var(--color-text-secondary);
   font-size: 13px;
+  white-space: nowrap;
 }
 
 @media (max-width: 640px) {
@@ -923,6 +940,7 @@ onMounted(async () => {
 
   .install-topbar__text h1 {
     font-size: 18px;
+    white-space: normal;
   }
 
   .install-main {
@@ -952,11 +970,14 @@ onMounted(async () => {
   .install-credentials__row code {
     width: 100%;
   }
+
+  .install-footer {
+    white-space: normal;
+  }
 }
 </style>
 
 <style>
-/* 弹出层外框（el-popper），非输入框本身 */
 .install-popper.el-select__popper {
   border: none !important;
   box-shadow: none !important;

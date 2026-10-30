@@ -99,7 +99,7 @@ func ConvertApifoxDocument(raw json.RawMessage) (*Document, error) {
 
 	name := strings.TrimSpace(root.Info.Name)
 	tree := children
-	// Skip meaningless single "根目录" wrapper if it only contains folders/apis.
+	// Skip a meaningless single root wrapper if it only contains folders/apis.
 	if len(children) == 1 && children[0].Type == "folder" && children[0].Name == "根目录" {
 		tree = children[0].Children
 		if len(tree) == 0 {

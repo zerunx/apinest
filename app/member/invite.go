@@ -8,9 +8,11 @@ import (
 	"strings"
 	"time"
 
+	appproject "nest-api/app/project"
 	appworkspace "nest-api/app/workspace"
 	"nest-api/internal/database"
 	"nest-api/internal/ent"
+	entproject "nest-api/internal/ent/project"
 	"nest-api/internal/ent/workspace"
 	"nest-api/internal/ent/workspaceinvite"
 	"nest-api/internal/ent/workspacemember"
@@ -227,6 +229,22 @@ func (Service) PreviewInvite(ctx context.Context, params InvitePreviewRequest) (
 	}, nil
 }
 
+func grantAllProjectAccess(ctx context.Context, workspaceID, userID int64) error {
+	projects, err := database.DB.Project.
+		Query().
+		Where(entproject.WorkspaceIDEQ(workspaceID)).
+		All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, p := range projects {
+		if err := appproject.AddMember(ctx, workspaceID, p.ID, userID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (Service) AcceptInvite(ctx context.Context, userID int64, params AcceptInviteRequest) (*AcceptInviteResponse, error) {
 	inv, ws, err := loadInviteByCode(ctx, params.InviteCode)
 	if err != nil {
@@ -244,6 +262,9 @@ func (Service) AcceptInvite(ctx context.Context, userID int64, params AcceptInvi
 		return nil, err
 	}
 	if exists {
+		if err := grantAllProjectAccess(ctx, ws.ID, userID); err != nil {
+			return nil, err
+		}
 		return &AcceptInviteResponse{
 			WorkspaceID:   ws.ID,
 			WorkspaceName: ws.Name,
@@ -264,6 +285,10 @@ func (Service) AcceptInvite(ctx context.Context, userID int64, params AcceptInvi
 		SetRole(role).
 		Save(ctx)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := grantAllProjectAccess(ctx, ws.ID, userID); err != nil {
 		return nil, err
 	}
 

@@ -4,10 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import type { FormInstance, FormRules } from 'element-plus'
 import { ElMessage } from 'element-plus'
 import { useAuth } from '@/composables/useAuth'
+import { useLocale } from '@/composables/useLocale'
 
 const router = useRouter()
 const route = useRoute()
 const { login } = useAuth()
+const { t } = useLocale()
 
 const formRef = ref<FormInstance>()
 const loading = ref(false)
@@ -18,8 +20,8 @@ const form = reactive({
 })
 
 const rules: FormRules = {
-  account: [{ required: true, message: '请输入账号', trigger: 'blur' }],
-  password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
+  account: [{ required: true, message: () => t('auth.login.accountRequired'), trigger: 'blur' }],
+  password: [{ required: true, message: () => t('auth.login.passwordRequired'), trigger: 'blur' }],
 }
 
 async function handleSubmit() {
@@ -34,11 +36,11 @@ async function handleSubmit() {
   loading.value = true
   try {
     await login(form)
-    ElMessage.success('登录成功')
+    ElMessage.success(t('auth.login.success'))
     const redirect = (route.query.redirect as string) || '/home'
     router.push(redirect)
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '登录失败')
+    ElMessage.error(error instanceof Error ? error.message : t('auth.login.failed'))
   } finally {
     loading.value = false
   }
@@ -47,33 +49,37 @@ async function handleSubmit() {
 
 <template>
   <div class="login-view">
-    <h2>登录</h2>
-    <p class="login-view__desc">使用账号和密码登录，管理员与普通用户使用同一入口。</p>
+    <h2>{{ t('auth.login.title') }}</h2>
+    <p class="login-view__desc">{{ t('auth.login.desc') }}</p>
 
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent>
-      <el-form-item label="账号" prop="account">
-        <el-input v-model="form.account" placeholder="登录账号" autocomplete="username" />
+      <el-form-item :label="t('auth.login.account')" prop="account">
+        <el-input
+          v-model="form.account"
+          :placeholder="t('auth.login.accountPlaceholder')"
+          autocomplete="username"
+        />
       </el-form-item>
 
-      <el-form-item label="密码" prop="password">
+      <el-form-item :label="t('auth.login.password')" prop="password">
         <el-input
           v-model="form.password"
           type="password"
           show-password
-          placeholder="登录密码"
+          :placeholder="t('auth.login.passwordPlaceholder')"
           autocomplete="current-password"
           @keyup.enter="handleSubmit"
         />
       </el-form-item>
 
       <el-button type="primary" class="login-view__submit" :loading="loading" @click="handleSubmit">
-        登录
+        {{ t('auth.login.submit') }}
       </el-button>
     </el-form>
 
     <p class="login-view__footer">
-      还没有账号？
-      <router-link to="/register">立即注册</router-link>
+      {{ t('auth.login.noAccount') }}
+      <router-link to="/register">{{ t('auth.login.registerNow') }}</router-link>
     </p>
   </div>
 </template>
@@ -91,6 +97,7 @@ async function handleSubmit() {
   color: #64748b;
   font-size: 14px;
   line-height: 1.5;
+  text-wrap: pretty;
 }
 
 .login-view__submit {
@@ -103,5 +110,6 @@ async function handleSubmit() {
   text-align: center;
   color: #64748b;
   font-size: 14px;
+  white-space: nowrap;
 }
 </style>

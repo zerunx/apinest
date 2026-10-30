@@ -45,7 +45,7 @@ export function createEmptyInterfaceEditorForm(
     url: '/',
     folderId: null,
     name: '',
-    status: defaults?.status ?? 3,
+    status: defaults?.status ?? 1,
     requestHeaders: [emptyParamRow()],
     requestBody: {
       format: 'json',

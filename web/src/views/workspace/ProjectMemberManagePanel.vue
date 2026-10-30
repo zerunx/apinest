@@ -11,9 +11,11 @@ import {
 } from '@/api/project-member'
 import { useLocale } from '@/composables/useLocale'
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext'
+import { useWorkspacePermissions } from '@/composables/useWorkspacePermissions'
 import type { MemberItem } from '@/types/workspace'
 
 const { t } = useLocale()
+const { canInviteMember } = useWorkspacePermissions()
 const {
   activeWorkspaceId,
   projects,
@@ -40,6 +42,7 @@ const availableUsers = computed(() => {
 })
 
 function canRemove(row: ProjectMemberItem) {
+  if (!canInviteMember.value) return false
   if (selectedProject.value?.created_by === row.user_id) return false
   return true
 }
@@ -144,49 +147,52 @@ watch(
 
 <template>
   <div class="project-members-panel workspace-panel">
-    <div class="workspace-panel__toolbar">
-      <el-button
-        type="primary"
-        class="workspace-action-btn"
-        :loading="adding"
-        @click="handleAdd"
-      >
-        <span>{{ t('workspace.projectMembersAdd') }}</span>
-      </el-button>
-    </div>
+    <div class="project-members-panel__toolbar">
+      <div class="project-members-panel__controls">
+        <span class="project-members-panel__label">{{ t('workspace.project') }}:</span>
+        <el-select
+          v-model="selectedProjectId"
+          :placeholder="t('workspace.projectMembersSelectProject')"
+          class="project-members-panel__select"
+          popper-class="app-action-dropdown"
+          :loading="loadingProjects"
+        >
+          <el-option
+            v-for="item in projectOptions"
+            :key="item.id"
+            :label="item.name"
+            :value="item.id"
+          />
+        </el-select>
 
-    <div class="project-members-panel__controls">
-      <el-select
-        v-model="selectedProjectId"
-        :placeholder="t('workspace.projectMembersSelectProject')"
-        style="width: 260px"
-        popper-class="app-action-dropdown"
-        :loading="loadingProjects"
-      >
-        <el-option
-          v-for="item in projectOptions"
-          :key="item.id"
-          :label="item.name"
-          :value="item.id"
-        />
-      </el-select>
+        <el-select
+          v-if="canInviteMember"
+          v-model="pickUserId"
+          :placeholder="t('workspace.projectMembersPickUser')"
+          class="project-members-panel__select"
+          clearable
+          filterable
+          popper-class="app-action-dropdown"
+          :disabled="!selectedProjectId"
+        >
+          <el-option
+            v-for="item in availableUsers"
+            :key="item.user_id"
+            :label="`${item.name || item.account} (${item.account})`"
+            :value="item.user_id"
+          />
+        </el-select>
 
-      <el-select
-        v-model="pickUserId"
-        :placeholder="t('workspace.projectMembersPickUser')"
-        style="width: 240px"
-        clearable
-        filterable
-        popper-class="app-action-dropdown"
-        :disabled="!selectedProjectId"
-      >
-        <el-option
-          v-for="item in availableUsers"
-          :key="item.user_id"
-          :label="`${item.name || item.account} (${item.account})`"
-          :value="item.user_id"
-        />
-      </el-select>
+        <el-button
+          v-if="canInviteMember"
+          type="primary"
+          class="workspace-action-btn"
+          :loading="adding"
+          @click="handleAdd"
+        >
+          <span>{{ t('workspace.projectMembersAdd') }}</span>
+        </el-button>
+      </div>
     </div>
 
     <el-table
@@ -206,8 +212,9 @@ watch(
         label-class-name="workspace-table-actions-col"
       >
         <template #default="{ row }">
-          <div v-if="canRemove(row)" class="workspace-table-actions">
+          <div class="workspace-table-actions">
             <button
+              v-if="canRemove(row)"
               type="button"
               class="workspace-table-action-btn workspace-table-action-btn--danger"
               :title="t('member.remove')"
@@ -216,8 +223,8 @@ watch(
             >
               <el-icon :size="14"><Delete /></el-icon>
             </button>
+            <span v-else class="workspace-table-action-placeholder">—</span>
           </div>
-          <span v-else class="project-members-panel__muted">—</span>
         </template>
       </el-table-column>
     </el-table>
@@ -228,16 +235,31 @@ watch(
 </template>
 
 <style scoped>
+.project-members-panel__toolbar {
+  padding: 12px 10px 0 16px;
+}
+
 .project-members-panel__controls {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
   align-items: center;
-  margin: 0 10px 12px 16px;
+  margin-bottom: 12px;
   padding: 12px 14px;
   border: 1px solid var(--color-border);
   border-radius: 6px;
   background: var(--color-workspace-elevated);
+}
+
+.project-members-panel__label {
+  flex-shrink: 0;
+  font-size: 14px;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.project-members-panel__select {
+  width: 240px;
 }
 
 .project-members-panel__empty {
@@ -249,10 +271,5 @@ watch(
   font-size: 13px;
   text-align: center;
   background: color-mix(in srgb, var(--color-workspace-elevated) 70%, transparent);
-}
-
-.project-members-panel__muted {
-  color: var(--color-text-secondary);
-  opacity: 0.55;
 }
 </style>

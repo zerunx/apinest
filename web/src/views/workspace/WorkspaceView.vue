@@ -9,12 +9,14 @@ import ProjectManagePanel from '@/views/workspace/ProjectManagePanel.vue'
 import VariableManagePanel from '@/views/workspace/VariableManagePanel.vue'
 import { useSaveShortcut } from '@/composables/useInterfaceEditorDirty'
 import { useLocale } from '@/composables/useLocale'
+import { useWorkspacePermissions } from '@/composables/useWorkspacePermissions'
 import { interfaceStatusKey } from '@/constants/interface-status'
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext'
 import { methodTone, shortMethodLabel } from '@/utils/http-method'
 import type { AppModule, WorkspaceTab } from '@/types/workspace'
 
 const { t } = useLocale()
+const { canWriteProject } = useWorkspacePermissions()
 const {
   activeModule,
   activeProject,
@@ -512,7 +514,7 @@ onBeforeUnmount(() => {
           <InterfaceDetailPanel v-if="showApiDetail" ref="detailFormRef" />
         </keep-alive>
         <div v-if="showFolderView" class="workspace-main__folder-view">
-            <div class="workspace-main__toolbar">
+            <div v-if="canWriteProject" class="workspace-main__toolbar">
               <el-button type="primary" class="workspace-action-btn" @click="handleAddApi">
                 <span>{{ t('workspace.addApi') }}</span>
               </el-button>
@@ -541,13 +543,13 @@ onBeforeUnmount(() => {
                 <el-table-column
                   :label="t('workspace.columns.name')"
                   prop="name"
-                  width="140"
+                  width="200"
                   fixed="left"
                   show-overflow-tooltip
                 />
                 <el-table-column
                   :label="t('workspace.columns.status')"
-                  width="88"
+                  width="120"
                   label-class-name="workspace-main__col-fit"
                   class-name="workspace-main__col-fit"
                 >
@@ -585,7 +587,7 @@ onBeforeUnmount(() => {
                 <el-table-column
                   :label="t('workspace.columns.group')"
                   prop="group"
-                  min-width="100"
+                  min-width="60"
                   show-overflow-tooltip
                 />
                 <el-table-column
@@ -613,8 +615,9 @@ onBeforeUnmount(() => {
                   show-overflow-tooltip
                 />
                 <el-table-column
+                  v-if="canWriteProject"
                   :label="t('member.columns.actions')"
-                  width="72"
+                  width="96"
                   fixed="right"
                   label-class-name="workspace-main__nowrap"
                   class-name="workspace-main__nowrap workspace-main__actions-col"
@@ -673,10 +676,6 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--color-border);
 }
 
-.workspace-main__tabbar--simple {
-  background: var(--color-workspace-content);
-}
-
 .workspace-main__tabbar--simple .workspace-main__tab--solo {
   min-width: 140px;
   max-width: 240px;
@@ -713,12 +712,6 @@ onBeforeUnmount(() => {
   cursor: pointer;
   flex-shrink: 0;
   user-select: none;
-}
-
-.workspace-main__tab--solo {
-  border-right: none;
-  background: var(--color-workspace-content);
-  color: var(--color-workspace-tab-text-active);
 }
 
 .workspace-main__tab--active {
@@ -1000,6 +993,13 @@ onBeforeUnmount(() => {
   --el-table-tr-bg-color: var(--color-workspace-content);
   --el-table-header-bg-color: var(--color-workspace-content);
   --el-table-row-hover-bg-color: var(--color-workspace-row-hover);
+  border-radius: 0;
+  border-left: none;
+  border-bottom: none;
+}
+
+.workspace-main__table :deep(.el-table__inner-wrapper) {
+  border-radius: 0;
 }
 
 .workspace-main__table :deep(.el-table__body tr) {
@@ -1116,13 +1116,15 @@ onBeforeUnmount(() => {
 
 .workspace-main__table :deep(.workspace-main__actions-col .cell) {
   overflow: visible;
-  padding-right: 16px;
+  padding-left: 12px;
+  padding-right: 12px;
   display: flex;
   justify-content: flex-start;
 }
 
 .workspace-main__table :deep(th.workspace-main__actions-col .cell) {
-  padding-right: 16px;
+  padding-left: 12px;
+  padding-right: 12px;
 }
 
 .workspace-main__footer {

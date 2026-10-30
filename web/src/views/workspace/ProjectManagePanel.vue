@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { Delete, Edit } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { deleteProject, updateProject } from '@/api/project'
@@ -9,6 +9,7 @@ import WorkspaceManagePanel from '@/views/workspace/WorkspaceManagePanel.vue'
 import { useAuth } from '@/composables/useAuth'
 import { useLocale } from '@/composables/useLocale'
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext'
+import { useWorkspacePermissions } from '@/composables/useWorkspacePermissions'
 import type { ProjectItem } from '@/types/workspace'
 
 const { t } = useLocale()
@@ -22,22 +23,13 @@ const {
   refreshProjects,
   openCreateProject,
 } = useWorkspaceContext()
+const { isAdmin, canCreateProject } = useWorkspacePermissions()
 
 const editingId = ref<number | null>(null)
 const deletingId = ref<number | null>(null)
 
-const isWorkspaceAdmin = computed(() => {
-  const role = activeWorkspace.value?.role
-  return role === 1 || role === 2
-})
-
-const canCreateProject = computed(() => {
-  const role = activeWorkspace.value?.role
-  return role === 1 || role === 2 || role === 3
-})
-
 function canManageProject(row: ProjectItem) {
-  if (isWorkspaceAdmin.value) return true
+  if (isAdmin.value) return true
   return row.created_by === user.value?.id
 }
 

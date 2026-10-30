@@ -113,7 +113,6 @@ async function loadInstallStatus() {
   return installed
 }
 
-/** 安装完成后更新缓存，避免仍被重定向回 /install */
 export function markAppInstalled() {
   installed = true
   installChecked = true
@@ -141,18 +140,20 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
 
-  const token = getAccessToken()
   const { bootstrap, user } = useAuth()
-  if (token) {
+  if (getAccessToken()) {
     await bootstrap()
   }
+
+  // Re-read after bootstrap — failed /me may clearAuth() and drop the token.
+  const token = getAccessToken()
 
   if (to.meta.guestOnly && token && user.value) {
     next('/home')
     return
   }
 
-  if (to.meta.requiresAuth && !token) {
+  if (to.meta.requiresAuth && (!token || !user.value)) {
     next({ path: '/login', query: { redirect: to.fullPath } })
     return
   }

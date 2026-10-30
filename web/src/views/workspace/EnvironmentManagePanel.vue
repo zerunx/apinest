@@ -9,9 +9,11 @@ import {
 } from '@/api/environment'
 import { useLocale } from '@/composables/useLocale'
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext'
+import { useWorkspacePermissions } from '@/composables/useWorkspacePermissions'
 import type { EnvironmentItem } from '@/types/workspace'
 
 const { t } = useLocale()
+const { canWriteProject } = useWorkspacePermissions()
 const {
   activeProject,
   activeWorkspaceId,
@@ -153,7 +155,12 @@ watch(activeProjectId, () => {
 <template>
   <div class="environment-manage workspace-panel">
     <div class="environment-manage__toolbar workspace-panel__toolbar">
-      <el-button type="primary" class="workspace-action-btn" @click="openCreateDialog">
+      <el-button
+        v-if="canWriteProject"
+        type="primary"
+        class="workspace-action-btn"
+        @click="openCreateDialog"
+      >
         <span>{{ t('environment.create') }}</span>
       </el-button>
       <p v-if="activeProject" class="workspace-panel__toolbar-desc">
@@ -169,16 +176,18 @@ watch(activeProjectId, () => {
         <template #default="{ row }">
           <span v-if="row.is_default" class="environment-manage__default">{{ t('environment.yes') }}</span>
           <el-button
-            v-else
+            v-else-if="canWriteProject"
             size="small"
             @click="handleSetDefault(row)"
           >
             {{ t('environment.setDefault') }}
           </el-button>
+          <span v-else>—</span>
         </template>
       </el-table-column>
       <el-table-column prop="created_at" :label="t('workspace.columns.createdAt')" min-width="180" />
       <el-table-column
+        v-if="canWriteProject"
         :label="t('member.columns.actions')"
         width="108"
         class-name="workspace-table-actions-col"

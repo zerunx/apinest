@@ -15,7 +15,6 @@ func Member(rg *gin.RouterGroup) {
 	r.Use(middleware.JWTAuthMiddleware())
 	{
 		r.GET("/members", h.List)
-		r.POST("/members", h.Invite)
 		r.PUT("/members", h.Update)
 		r.DELETE("/members", h.Delete)
 

@@ -1,3 +1,13 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useLocale } from '@/composables/useLocale'
+
+const { t, locale } = useLocale()
+const sloganClass = computed(() =>
+  locale.value === 'zh-CN' ? 'auth-page__slogan auth-page__slogan--zh' : 'auth-page__slogan',
+)
+</script>
+
 <template>
   <div class="auth-page">
     <div class="auth-page__left">
@@ -8,7 +18,7 @@
           </div>
           <h1 class="auth-page__name">ApiNest</h1>
         </div>
-        <p class="auth-page__slogan">设计 · 调试 · 协作 · 交付</p>
+        <p :class="sloganClass">{{ t('auth.slogan') }}</p>
       </div>
     </div>
 
@@ -98,8 +108,13 @@
 
 .auth-page__slogan {
   margin: 0;
-  color: #64748b;
+  color: #94a3b8;
   font-size: 14px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.auth-page__slogan--zh {
   letter-spacing: 0.28em;
 }
 
@@ -114,7 +129,7 @@
 
 .auth-panel {
   width: 100%;
-  max-width: 380px;
+  max-width: 400px;
 }
 
 .auth-page :deep(.el-input__wrapper),

@@ -1066,6 +1066,11 @@ a {
 
 .workspace-data-table .el-table__empty-block {
   min-height: 120px;
+  width: 100% !important;
+}
+
+.workspace-data-table .el-table__body-wrapper:has(.el-table__empty-block) {
+  overflow-x: hidden;
 }
 
 .workspace-data-table .el-table__empty-text {
@@ -1111,6 +1116,16 @@ a {
 .workspace-table-action-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.workspace-table-action-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  color: var(--color-text-secondary);
+  opacity: 0.55;
 }
 
 .workspace-data-table td.workspace-table-actions-col .cell,

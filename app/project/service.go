@@ -69,8 +69,18 @@ func (Service) Create(ctx context.Context, userID int64, params CreateRequest) (
 	if err != nil {
 		return 0, err
 	}
-	if err := AddMember(ctx, params.WorkspaceID, p.ID, userID); err != nil {
+
+	members, err := database.DB.WorkspaceMember.
+		Query().
+		Where(workspacemember.WorkspaceIDEQ(params.WorkspaceID)).
+		All(ctx)
+	if err != nil {
 		return 0, err
+	}
+	for _, m := range members {
+		if err := AddMember(ctx, params.WorkspaceID, p.ID, m.UserID); err != nil {
+			return 0, err
+		}
 	}
 	return p.ID, nil
 }

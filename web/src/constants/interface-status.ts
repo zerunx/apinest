@@ -6,7 +6,6 @@ export interface StatusOption {
   color: string
 }
 
-/** 1 已发布 / 2 联调中 / 3 开发中 / 6 已废弃（历史 4、5 已废弃，见 normalize） */
 export const INTERFACE_STATUS_OPTIONS: StatusOption[] = [
   { value: 3, labelKey: 'workspace.status.developing', color: '#61affe' },
   { value: 2, labelKey: 'workspace.status.integrating', color: '#409eff' },
@@ -16,7 +15,6 @@ export const INTERFACE_STATUS_OPTIONS: StatusOption[] = [
 
 export const DEFAULT_INTERFACE_STATUS: InterfaceStatus = 3
 
-/** Map legacy abnormal(4) / maintenance(5) to developing. */
 export function normalizeInterfaceStatus(status: number): InterfaceStatus {
   if (status === 1 || status === 2 || status === 3 || status === 6) {
     return status

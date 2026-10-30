@@ -9,7 +9,7 @@ export type LocaleCode = 'zh-CN' | 'en-US'
 const LOCALE_KEY = 'apinest_locale'
 
 const locale = ref<LocaleCode>(
-  (localStorage.getItem(LOCALE_KEY) as LocaleCode) || 'zh-CN',
+  (localStorage.getItem(LOCALE_KEY) as LocaleCode) || 'en-US',
 )
 
 document.documentElement.lang = locale.value === 'zh-CN' ? 'zh-CN' : 'en'

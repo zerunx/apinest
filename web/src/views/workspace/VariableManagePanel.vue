@@ -9,9 +9,11 @@ import {
 } from '@/api/envvariable'
 import { useLocale } from '@/composables/useLocale'
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext'
+import { useWorkspacePermissions } from '@/composables/useWorkspacePermissions'
 import type { EnvironmentVariableItem } from '@/types/workspace'
 
 const { t } = useLocale()
+const { canWriteProject } = useWorkspacePermissions()
 const {
   activeTab,
   activeWorkspaceId,
@@ -167,6 +169,7 @@ async function handleDelete(variableId: number, key: string) {
   <div class="variable-manage workspace-panel">
     <div class="variable-manage__toolbar workspace-panel__toolbar">
       <el-button
+        v-if="canWriteProject"
         type="primary"
         class="workspace-action-btn"
         @click="openCreateDialog"
@@ -188,6 +191,7 @@ async function handleDelete(variableId: number, key: string) {
       <el-table-column prop="description" :label="t('environment.variableDescription')" min-width="160" show-overflow-tooltip />
       <el-table-column prop="updated_at" :label="t('workspace.columns.updatedAt')" min-width="180" />
       <el-table-column
+        v-if="canWriteProject"
         :label="t('member.columns.actions')"
         width="108"
         class-name="workspace-table-actions-col"

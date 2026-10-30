@@ -134,7 +134,7 @@ export default {
   'create.apiNamePlaceholder': '接口名称',
   'create.status': '状态',
   'create.statusDeveloping': '开发中',
-  'create.statusIntegrating': '联调中',
+  'create.statusIntegrating': '调试中',
   'create.statusPublished': '已发布',
   'create.statusDeprecated': '已废弃',
   'create.panel.requestParams': '请求参数',

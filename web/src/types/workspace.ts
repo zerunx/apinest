@@ -54,7 +54,6 @@ export interface ApiTreeNode {
   children?: ApiTreeNode[]
 }
 
-/** 1 已发布 / 2 联调中 / 3 开发中 / 6 已废弃 */
 export type InterfaceStatus = 1 | 2 | 3 | 6
 
 export interface InterfaceParamItem {

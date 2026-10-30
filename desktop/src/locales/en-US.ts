@@ -134,7 +134,7 @@ export default {
   'create.apiNamePlaceholder': 'API name',
   'create.status': 'Status',
   'create.statusDeveloping': 'Developing',
-  'create.statusIntegrating': 'Integrating',
+  'create.statusIntegrating': 'Debugging',
   'create.statusPublished': 'Published',
   'create.statusDeprecated': 'Deprecated',
   'create.panel.requestParams': 'Request params',

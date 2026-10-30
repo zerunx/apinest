@@ -9,6 +9,7 @@ import InterfaceStatusRadio from '@/interface/InterfaceStatusRadio.vue'
 import InterfaceUrlBar from '@/interface/InterfaceUrlBar.vue'
 import { useInterfaceEditorDirty } from '@/composables/useInterfaceEditorDirty'
 import { useLocale } from '@/composables/useLocale'
+import { useWorkspacePermissions } from '@/composables/useWorkspacePermissions'
 import { interfaceStatusColor, interfaceStatusKey, normalizeInterfaceStatus } from '@/constants/interface-status'
 import { useWorkspaceContext, parseApiId } from '@/composables/useWorkspaceContext'
 import {
@@ -51,6 +52,7 @@ const {
   setTabDirty,
   openNextApiInEdit,
 } = useWorkspaceContext()
+const { canWriteProject } = useWorkspacePermissions()
 
 const mode = ref<DetailMode>('doc')
 const folderMenuOpen = ref(false)
@@ -93,7 +95,7 @@ const detailTabId = computed(() => {
   return id != null ? `api-${id}` : null
 })
 
-const readOnly = computed(() => mode.value === 'doc')
+const readOnly = computed(() => mode.value === 'doc' || !canWriteProject.value)
 const folderOptions = computed(() => collectFolderOptions(apiTree.value, parseFolderId))
 const docStatusLabel = computed(() => t(`workspace.statusChip.${interfaceStatusKey(form.status)}`))
 const docStatusColor = computed(() => interfaceStatusColor(form.status))
@@ -110,12 +112,17 @@ const { beginSuppress, captureBaseline } = useInterfaceEditorDirty({
 })
 
 async function setMode(next: DetailMode) {
+  if (next === 'edit' && !canWriteProject.value) return
   if (mode.value === next) return
   beginSuppress()
   mode.value = next
   await nextTick()
   await captureBaseline()
 }
+
+watch(canWriteProject, (ok) => {
+  if (!ok && mode.value === 'edit') void setMode('doc')
+})
 
 function toParamRows(
   items: {
@@ -328,6 +335,7 @@ defineExpose({
           {{ t('workspace.apiSubnav.doc') }}
         </button>
         <button
+          v-if="canWriteProject"
           type="button"
           class="interface-detail__subnav-item"
           :class="{ 'interface-detail__subnav-item--active': mode === 'edit' }"

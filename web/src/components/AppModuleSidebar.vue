@@ -34,6 +34,7 @@ const modules = computed(() => {
         type="button"
         class="module-sidebar__item"
         :class="{ 'module-sidebar__item--active': activeModule === item.key }"
+        :title="t(item.labelKey)"
         @click="setModule(item.key)"
       >
         <el-icon :size="20">
@@ -47,7 +48,7 @@ const modules = computed(() => {
 
 <style scoped>
 .module-sidebar {
-  width: 148px;
+  width: 104px;
   height: 100%;
   min-height: 0;
   flex-shrink: 0;
@@ -66,16 +67,18 @@ const modules = computed(() => {
 
 .module-sidebar__item {
   width: 100%;
-  min-height: 44px;
+  min-height: 58px;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--color-text-secondary);
   cursor: pointer;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 4px;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
@@ -89,13 +92,14 @@ const modules = computed(() => {
   color: var(--color-primary-light);
 }
 
-.module-sidebar__item--active .module-sidebar__label {
-  font-weight: 600;
-}
-
 .module-sidebar__label {
-  font-size: 14px;
-  line-height: 1.3;
-  text-align: left;
+  width: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>

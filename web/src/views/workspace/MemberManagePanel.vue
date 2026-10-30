@@ -1,34 +1,27 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Delete } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { fetchMembers, inviteMember, removeMember, updateMemberRole } from '@/api/member'
+import { fetchMembers, removeMember, updateMemberRole } from '@/api/member'
 import { useLocale } from '@/composables/useLocale'
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext'
+import { useWorkspacePermissions } from '@/composables/useWorkspacePermissions'
 import type { MemberItem, WorkspaceRole } from '@/types/workspace'
 
 const { t } = useLocale()
 const { activeWorkspace, activeWorkspaceId } = useWorkspaceContext()
+const { canUpdateMemberRole, canRemoveMember } = useWorkspacePermissions()
 
 const members = ref<MemberItem[]>([])
 const loading = ref(false)
-const inviteVisible = ref(false)
-const inviting = ref(false)
 const updatingId = ref<number | null>(null)
 const removingId = ref<number | null>(null)
 
-const inviteForm = reactive({
-  userId: '',
-  role: 3 as WorkspaceRole,
-})
-
-const roleOptions = computed(() => [
+const editableRoleOptions = computed(() => [
   { value: 2, label: t('member.roles.admin') },
   { value: 3, label: t('member.roles.editor') },
   { value: 4, label: t('member.roles.viewer') },
 ])
-
-const editableRoleOptions = roleOptions
 
 function roleLabel(role: number) {
   const map: Record<number, string> = {
@@ -40,8 +33,14 @@ function roleLabel(role: number) {
   return map[role] || String(role)
 }
 
-function canManageMember(member: MemberItem) {
-  return member.role !== 1
+/** Owner/Admin may change roles of non-owners. */
+function canEditMemberRole(member: MemberItem) {
+  return canUpdateMemberRole.value && member.role !== 1
+}
+
+/** Owner may remove non-owners (matches API ActionMemberRemove). */
+function canRemoveTarget(member: MemberItem) {
+  return canRemoveMember.value && member.role !== 1
 }
 
 async function loadMembers() {
@@ -57,28 +56,6 @@ async function loadMembers() {
     ElMessage.error(error instanceof Error ? error.message : t('member.loadFailed'))
   } finally {
     loading.value = false
-  }
-}
-
-async function handleInvite() {
-  const userId = Number(inviteForm.userId)
-  if (!activeWorkspaceId.value || !userId || userId < 1) {
-    ElMessage.warning(t('member.userIdRequired'))
-    return
-  }
-
-  inviting.value = true
-  try {
-    await inviteMember(activeWorkspaceId.value, userId, inviteForm.role)
-    ElMessage.success(t('member.inviteSuccess'))
-    inviteVisible.value = false
-    inviteForm.userId = ''
-    inviteForm.role = 3
-    await loadMembers()
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : t('member.inviteFailed'))
-  } finally {
-    inviting.value = false
   }
 }
 
@@ -134,9 +111,6 @@ onMounted(() => {
 <template>
   <div class="member-panel workspace-panel">
     <div class="member-panel__toolbar workspace-panel__toolbar">
-      <el-button type="primary" class="workspace-action-btn" @click="inviteVisible = true">
-        <span>{{ t('member.invite') }}</span>
-      </el-button>
       <p v-if="activeWorkspace" class="workspace-panel__toolbar-desc">
         {{ t('member.desc', { name: activeWorkspace.name }) }}
       </p>
@@ -153,7 +127,7 @@ onMounted(() => {
       <el-table-column :label="t('member.columns.role')" min-width="140" width="168">
         <template #default="{ row }">
           <el-select
-            v-if="canManageMember(row)"
+            v-if="canEditMemberRole(row)"
             class="member-panel__role-select"
             :model-value="row.role"
             :loading="updatingId === row.id"
@@ -178,8 +152,9 @@ onMounted(() => {
         label-class-name="workspace-table-actions-col"
       >
         <template #default="{ row }">
-          <div v-if="canManageMember(row)" class="workspace-table-actions">
+          <div class="workspace-table-actions">
             <button
+              v-if="canRemoveTarget(row)"
               type="button"
               class="workspace-table-action-btn workspace-table-action-btn--danger"
               :title="t('member.remove')"
@@ -188,39 +163,11 @@ onMounted(() => {
             >
               <el-icon :size="14"><Delete /></el-icon>
             </button>
+            <span v-else class="workspace-table-action-placeholder">—</span>
           </div>
-          <span v-else class="member-panel__muted">—</span>
         </template>
       </el-table-column>
     </el-table>
-
-    <el-dialog v-model="inviteVisible" :title="t('member.invite')" width="420px" destroy-on-close>
-      <el-form label-position="top" @submit.prevent="handleInvite">
-        <el-form-item :label="t('member.userId')" required>
-          <el-input
-            v-model="inviteForm.userId"
-            :placeholder="t('member.userIdPlaceholder')"
-            inputmode="numeric"
-          />
-        </el-form-item>
-        <el-form-item :label="t('member.columns.role')" required>
-          <el-select v-model="inviteForm.role" style="width: 100%" popper-class="app-action-dropdown">
-            <el-option
-              v-for="item in roleOptions"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
-          </el-select>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="inviteVisible = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" :loading="inviting" @click="handleInvite">
-          {{ t('common.confirm') }}
-        </el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -239,11 +186,6 @@ onMounted(() => {
   color: var(--color-primary);
   font-size: 12px;
   font-weight: 600;
-}
-
-.member-panel__muted {
-  color: var(--color-text-secondary);
-  opacity: 0.55;
 }
 
 .member-panel__table :deep(td .cell:has(.member-panel__role-select)) {

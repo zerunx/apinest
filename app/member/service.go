@@ -6,7 +6,6 @@ import (
 	"nest-api/app/workspace"
 	"nest-api/internal/database"
 	"nest-api/internal/ent"
-	"nest-api/internal/ent/user"
 	"nest-api/internal/ent/workspacemember"
 	"nest-api/internal/utils"
 	bizerr "nest-api/pkg/errors"
@@ -49,45 +48,6 @@ func (Service) List(ctx context.Context, userID int64, params ListRequest) ([]It
 		})
 	}
 	return items, nil
-}
-
-func (Service) Invite(ctx context.Context, userID int64, params InviteRequest) error {
-	if _, err := workspace.Require(ctx, userID, params.WorkspaceID, workspace.ActionMemberInvite); err != nil {
-		return err
-	}
-
-	exists, err := database.DB.User.
-		Query().
-		Where(user.IDEQ(params.UserID)).
-		Exist(ctx)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return bizerr.New("user not found")
-	}
-
-	exists, err = database.DB.WorkspaceMember.
-		Query().
-		Where(
-			workspacemember.WorkspaceIDEQ(params.WorkspaceID),
-			workspacemember.UserIDEQ(params.UserID),
-		).
-		Exist(ctx)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return bizerr.New("user is already a workspace member")
-	}
-
-	_, err = database.DB.WorkspaceMember.
-		Create().
-		SetWorkspaceID(params.WorkspaceID).
-		SetUserID(params.UserID).
-		SetRole(params.Role).
-		Save(ctx)
-	return err
 }
 
 func (Service) Update(ctx context.Context, userID int64, params UpdateRequest) error {

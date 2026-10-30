@@ -4,6 +4,7 @@ import { ArrowDown, Collection, Folder, FolderOpened, Plus, Search, Setting, Use
 import { ElMessage } from 'element-plus'
 import { useLocale } from '@/composables/useLocale'
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext'
+import { useWorkspacePermissions } from '@/composables/useWorkspacePermissions'
 import { exportApis, importApis } from '@/api/importexport'
 import { downloadJson, safeDownloadName } from '@/utils/download-json'
 import SplitCreateButton from '@/components/SplitCreateButton.vue'
@@ -52,6 +53,7 @@ const {
   activeProjectId,
   activeProject,
 } = useWorkspaceContext()
+const { canWriteProject, canCreateProject } = useWorkspacePermissions()
 
 const deletingApiId = ref<number | null>(null)
 const importDialogOpen = ref(false)
@@ -70,6 +72,7 @@ type FlatApiNode = {
 
 const dragApiState = ref<{ apiId: string; folderId: string } | null>(null)
 const dragOverApiId = ref<string | null>(null)
+const dragOverPlacement = ref<'before' | 'after' | null>(null)
 const reorderingApis = ref(false)
 
 const canDragApis = computed(() => !searchQuery.value.trim())
@@ -376,12 +379,14 @@ function getApiIdsInFolder(folderId: string) {
 function resetApiDragState() {
   dragApiState.value = null
   dragOverApiId.value = null
+  dragOverPlacement.value = null
 }
 
 function handleApiDragStart(event: DragEvent, node: ApiTreeNode, parentFolderId: string | null) {
   if (!canDragApis.value || !parentFolderId) return
   dragApiState.value = { apiId: node.id, folderId: parentFolderId }
   dragOverApiId.value = null
+  dragOverPlacement.value = null
   event.dataTransfer?.setData('text/plain', node.id)
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move'
@@ -404,18 +409,27 @@ function handleApiDragOver(event: DragEvent, node: ApiTreeNode, parentFolderId: 
   if (event.dataTransfer) {
     event.dataTransfer.dropEffect = 'move'
   }
+
+  const target = event.currentTarget as HTMLElement | null
+  const rect = target?.getBoundingClientRect()
+  const placement =
+    rect && event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+
   dragOverApiId.value = node.id
+  dragOverPlacement.value = placement
 }
 
 function handleApiDragLeave(node: ApiTreeNode) {
   if (dragOverApiId.value === node.id) {
     dragOverApiId.value = null
+    dragOverPlacement.value = null
   }
 }
 
 async function handleApiDrop(event: DragEvent, node: ApiTreeNode, parentFolderId: string | null) {
   event.preventDefault()
   const drag = dragApiState.value
+  const placement = dragOverPlacement.value ?? 'after'
   if (
     !drag ||
     node.type !== 'api' ||
@@ -437,9 +451,16 @@ async function handleApiDrop(event: DragEvent, node: ApiTreeNode, parentFolderId
 
   const nextApiIds = [...apiIds]
   nextApiIds.splice(fromIndex, 1)
-  // Drop indicator is below the target row — insert after target, not before.
-  const insertIndex = fromIndex < toIndex ? toIndex : toIndex + 1
+  // After removal, target index shifts down if the dragged item was above it.
+  const targetIndex = fromIndex < toIndex ? toIndex - 1 : toIndex
+  const insertIndex = placement === 'before' ? targetIndex : targetIndex + 1
   nextApiIds.splice(insertIndex, 0, drag.apiId)
+
+  const unchanged = nextApiIds.every((id, index) => id === apiIds[index])
+  if (unchanged) {
+    resetApiDragState()
+    return
+  }
 
   const folderId = parseFolderId(parentFolderId)
   const orderedApiIds = nextApiIds
@@ -622,7 +643,7 @@ onBeforeUnmount(() => {
         />
       </div>
       <button
-        v-if="activeModule === 'api' && contextMode === 'workspace'"
+        v-if="activeModule === 'api' && contextMode === 'workspace' && canCreateProject"
         type="button"
         class="context-panel__create-btn"
         :title="t('workspace.createProject')"
@@ -631,7 +652,7 @@ onBeforeUnmount(() => {
         <el-icon :size="16"><Plus /></el-icon>
       </button>
       <SplitCreateButton
-        v-else-if="activeModule === 'api'"
+        v-else-if="activeModule === 'api' && canWriteProject"
         :create-title="t('workspace.createFolder')"
         :import-label="t('workspace.importExport.import')"
         :export-label="t('workspace.importExport.export')"
@@ -738,8 +759,14 @@ onBeforeUnmount(() => {
               (node.type === 'api' && selectedApiId === node.id),
             'context-panel__tree-item--dragging':
               node.type === 'api' && dragApiState?.apiId === node.id,
-            'context-panel__tree-item--drag-over':
-              node.type === 'api' && dragOverApiId === node.id,
+            'context-panel__tree-item--drag-over-before':
+              node.type === 'api' &&
+              dragOverApiId === node.id &&
+              dragOverPlacement === 'before',
+            'context-panel__tree-item--drag-over-after':
+              node.type === 'api' &&
+              dragOverApiId === node.id &&
+              dragOverPlacement === 'after',
           }"
           :draggable="node.type === 'api' && canDragApis && !reorderingApis"
           @click="node.type === 'folder' ? handleFolderRowClick(node) : selectApi(node.id)"
@@ -784,7 +811,7 @@ onBeforeUnmount(() => {
           <span class="context-panel__tree-name">{{ node.name }}</span>
 
           <el-dropdown
-            v-if="node.type === 'api'"
+            v-if="node.type === 'api' && canWriteProject"
             trigger="click"
             :show-arrow="false"
             class="context-panel__folder-menu"
@@ -827,11 +854,14 @@ onBeforeUnmount(() => {
             </button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="add-api">{{ t('workspace.addApi') }}</el-dropdown-item>
-                <el-dropdown-item command="add-folder">{{ t('workspace.addSubFolder') }}</el-dropdown-item>
-                <el-dropdown-item command="export" divided>{{ t('workspace.importExport.exportFolder') }}</el-dropdown-item>
-                <el-dropdown-item command="edit" divided>{{ t('common.rename') }}</el-dropdown-item>
-                <el-dropdown-item command="delete">{{ t('common.delete') }}</el-dropdown-item>
+                <template v-if="canWriteProject">
+                  <el-dropdown-item command="add-api">{{ t('workspace.addApi') }}</el-dropdown-item>
+                  <el-dropdown-item command="add-folder">{{ t('workspace.addSubFolder') }}</el-dropdown-item>
+                  <el-dropdown-item command="export" divided>{{ t('workspace.importExport.exportFolder') }}</el-dropdown-item>
+                  <el-dropdown-item command="edit" divided>{{ t('common.rename') }}</el-dropdown-item>
+                  <el-dropdown-item command="delete">{{ t('common.delete') }}</el-dropdown-item>
+                </template>
+                <el-dropdown-item v-else command="export">{{ t('workspace.importExport.exportFolder') }}</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -972,15 +1002,24 @@ onBeforeUnmount(() => {
   border-radius: 4px;
   background: var(--color-workspace-inset);
   border: 1px solid var(--color-border);
+  overflow: hidden;
+}
+
+.context-panel__search .el-icon {
+  flex-shrink: 0;
 }
 
 .context-panel__search-input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   border: none;
   outline: none;
   background: transparent;
   color: var(--color-text);
   font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .context-panel__search-input::placeholder {
@@ -1086,14 +1125,10 @@ onBeforeUnmount(() => {
   min-width: 0;
   font-size: 14px;
   line-height: 1.3;
-  font-weight: 500;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.context-panel__module-nav-item--active .context-panel__module-nav-label {
-  font-weight: 600;
 }
 
 .context-panel__project-item {
@@ -1154,7 +1189,6 @@ onBeforeUnmount(() => {
 
 .context-panel__tree-item--selected .context-panel__tree-name {
   color: var(--color-text);
-  font-weight: 500;
 }
 
 .context-panel__tree-item--selected:not(.context-panel__tree-item--folder) .context-panel__tree-name {
@@ -1165,15 +1199,17 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.context-panel__tree-item--api[draggable='true']:active {
+.context-panel__tree-item--dragging {
+  opacity: 0.45;
   cursor: grabbing;
 }
 
-.context-panel__tree-item--dragging {
-  opacity: 0.45;
+.context-panel__tree-item--drag-over-before {
+  background: var(--color-workspace-item-selected);
+  box-shadow: inset 0 2px 0 var(--color-primary);
 }
 
-.context-panel__tree-item--drag-over {
+.context-panel__tree-item--drag-over-after {
   background: var(--color-workspace-item-selected);
   box-shadow: inset 0 -2px 0 var(--color-primary);
 }
@@ -1316,12 +1352,17 @@ onBeforeUnmount(() => {
 
 .context-panel__tree-name {
   font-size: 14px;
+  font-weight: 400;
   color: var(--color-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1;
   min-width: 0;
+}
+
+.context-panel__tree-item--folder .context-panel__tree-name {
+  font-weight: 500;
 }
 
 .context-panel__empty {

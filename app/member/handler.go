@@ -27,21 +27,6 @@ func (*Handler) List(c *gin.Context) {
 	response.Success(c, list)
 }
 
-func (*Handler) Invite(c *gin.Context) {
-	var params InviteRequest
-	if err := validator.Bind(c, &params); err != nil {
-		response.Fail(c, err)
-		return
-	}
-
-	if err := (Service{}).Invite(c.Request.Context(), utils.GetUserID(c), params); err != nil {
-		logger.Error("member invite failed", err)
-		response.Fail(c, err)
-		return
-	}
-	response.Success(c, nil)
-}
-
 func (*Handler) Update(c *gin.Context) {
 	var params UpdateRequest
 	if err := validator.Bind(c, &params); err != nil {

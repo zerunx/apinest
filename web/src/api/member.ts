@@ -7,12 +7,6 @@ export function fetchMembers(workspaceId: number) {
   )
 }
 
-export function inviteMember(workspaceId: number, userId: number, role: WorkspaceRole) {
-  return getData<null>(
-    http.post('/v1/members', { workspace_id: workspaceId, user_id: userId, role }),
-  )
-}
-
 export function updateMemberRole(workspaceId: number, memberId: number, role: WorkspaceRole) {
   return getData<null>(
     http.put('/v1/members', { workspace_id: workspaceId, member_id: memberId, role }),
