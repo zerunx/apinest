@@ -47,7 +47,7 @@
           :dragging-api-id="dragApiState?.apiId ?? null"
           :drag-over-key="dragOverKey"
           :reordering="reorderingApis"
-          @select="onSelectApi"
+          @select="onSelectApi($event, { preview: true })"
           @action="onTreeAction"
           @toggle-expand="toggleFolderExpand"
           @api-drag-start="onApiDragStart"
@@ -68,13 +68,13 @@
 
     <main class="main">
       <div class="content-top">
-        <div class="req-tabs" ref="tabsEl" @wheel="onTabsWheel">
+        <div class="req-tabs" ref="tabsEl" @wheel="onTabsWheel" @dblclick="onTabsBlankDblClick">
           <button
             v-for="tab in tabs"
             :key="tab.id"
             type="button"
             class="req-tab"
-            :class="{ active: tab.id === activeTabId, dirty: tab.dirty }"
+            :class="{ active: tab.id === activeTabId, dirty: tab.dirty, preview: tab.preview }"
             :data-tab-id="tab.id"
             :title="tab.interfaceId != null ? t('request.locateInTree') : undefined"
             @click="activateTab(tab.id)"
@@ -329,6 +329,7 @@ type StoredTabLayout = {
   projectId: number
   activeInterfaceId: number | null
   openInterfaceIds: number[]
+  previewInterfaceId?: number | null
 }
 
 type RequestTab = {
@@ -341,6 +342,7 @@ type RequestTab = {
   headers: HeaderPair[]
   body: string
   dirty: boolean
+  preview?: boolean
   snapshot: string
   mode: 'create' | 'edit' | 'blank'
   detail: Record<string, unknown> | null
@@ -504,6 +506,7 @@ useCloseTabShortcut(
 )
 
 let tabSeq = 1
+let selectionSeq = 0
 let restoringTabs = false
 
 function defaultHeaders(): HeaderPair[] {
@@ -515,7 +518,6 @@ function editorSnapshot(): string {
 }
 
 function tabIsDirty(tab: RequestTab, snap: string): boolean {
-  if (tab.mode === 'create') return true
   if (editorRef.value?.isDirty?.()) return true
   return !!tab.snapshot && snap !== tab.snapshot
 }
@@ -550,7 +552,11 @@ function tabStateFromEditor(tab: RequestTab): RequestTab | null {
 
 function replaceActiveTab(next: RequestTab) {
   const idx = tabs.value.findIndex((x) => x.id === next.id)
-  if (idx >= 0) tabs.value[idx] = next
+  if (idx < 0) return
+  const pin = next.preview && next.dirty
+  if (pin) next.preview = false
+  tabs.value[idx] = next
+  if (pin) void persistTabLayout()
 }
 
 function syncTabSnapshotFromEditor() {
@@ -563,12 +569,22 @@ function syncTabSnapshotFromEditor() {
     replaceActiveTab(tabStateFromEditor(tab) ?? tab)
     return
   }
+  // New tab: keep the editor baseline taken after the form settled.
+  // Recapturing here would hide edits made before this sync.
+  if (tab.mode === 'create' && editor.getBaseline()) {
+    const baseline = editor.getBaseline()
+    replaceActiveTab({
+      ...(tabStateFromEditor({ ...tab, snapshot: baseline }) ?? tab),
+      snapshot: baseline,
+    })
+    return
+  }
   editor.syncBaseline()
   const baseline = editor.getSnapshot() || snap
   replaceActiveTab({
     ...(tabStateFromEditor({ ...tab, snapshot: baseline }) ?? tab),
     snapshot: baseline,
-    dirty: tab.mode === 'create',
+    dirty: false,
   })
 }
 
@@ -586,7 +602,7 @@ function createApiTab(folderId?: number): RequestTab {
     interfaceId: null,
     folderId: resolvedFolderId,
     ...data,
-    dirty: true,
+    dirty: false,
     snapshot: '',
     mode: 'create',
     detail: { folder_id: resolvedFolderId },
@@ -681,6 +697,7 @@ function startCodePanelDrag(e: MouseEvent) {
 }
 
 function clearTabs() {
+  selectionSeq++
   void disposeAllWsTabs()
   tabs.value = []
   activeTabId.value = ''
@@ -699,6 +716,7 @@ async function persistTabLayout() {
     projectId: projectId.value,
     activeInterfaceId: activeTab.value?.interfaceId ?? null,
     openInterfaceIds,
+    previewInterfaceId: tabs.value.find((tab) => tab.preview)?.interfaceId ?? null,
   }
   try {
     await invoke('set_setting_value', {
@@ -736,7 +754,7 @@ async function restoreTabLayout() {
     clearTabs()
     for (const id of layout.openInterfaceIds) {
       try {
-        await onSelectApi(Number(id), { restore: true })
+        await onSelectApi(Number(id), { restore: true, preview: id === layout.previewInterfaceId })
       } catch {
         // Interface may have been deleted — skip and keep restoring the rest.
       }
@@ -1472,11 +1490,6 @@ async function onImportSubmit(payload: { source: string; document: unknown }) {
         document: payload.document,
       },
     })
-    try {
-      await invoke('sync_now', { args: { workspace_id: workspaceId.value } })
-    } catch {
-      // Local-only projects or offline sessions skip server sync.
-    }
     await reloadTree()
     importDialogOpen.value = false
     showToast(
@@ -1527,7 +1540,7 @@ async function onTreeAction(action: TreeAction) {
   }
 
   if (action.action === 'edit') {
-    await onSelectApi(action.id)
+    await onSelectApi(action.id, { preview: true })
     return
   }
   if (action.action === 'clone') {
@@ -1549,7 +1562,6 @@ async function cloneApi(interfaceId: number) {
       workspaceId: workspaceId.value,
       projectId: projectId.value,
       interfaceId,
-      refresh: false,
     })
     const created = await invoke<InterfaceRow>('create_local_interface', {
       args: {
@@ -1638,6 +1650,7 @@ async function onInterfaceSaved(id: number) {
             : (active.responseScrollTop ?? 0),
         snapshot: snap,
         dirty: false,
+        preview: false,
       })
       // Keep editor mounted: do not rewrite editorInitial / remount key (avoids button flash).
       editorRef.value.syncBaseline()
@@ -1828,6 +1841,13 @@ function onTabsWheel(e: WheelEvent) {
   el.scrollLeft += e.deltaY
 }
 
+/** Double-click empty tab-strip space → same as the + button (new request, no folder). */
+function onTabsBlankDblClick(event: MouseEvent) {
+  const target = event.target as HTMLElement | null
+  if (target?.closest('.req-tab, .tab-add')) return
+  addTab()
+}
+
 watch([workspaceId, projectId], () => {
   void ensureWorkspaceBootstrapped()
 })
@@ -1872,16 +1892,17 @@ async function onPickEnv(id: number | null) {
   await selectEnvironment(id)
 }
 
-async function onSelectApi(id: number, options?: { restore?: boolean }) {
+async function onSelectApi(id: number, options?: { restore?: boolean; preview?: boolean }) {
   if (!workspaceId.value || !projectId.value) return
+  const selection = ++selectionSeq
 
   const row = await invoke<InterfaceRow>('get_interface', {
     workspaceId: workspaceId.value,
     projectId: projectId.value,
     interfaceId: id,
-    refresh: false,
   })
 
+  if (selection !== selectionSeq) return
   const existing = tabs.value.find((x) => x.interfaceId === id)
   if (existing) {
     existing.folderId = row.folder_id
@@ -1930,6 +1951,7 @@ async function onSelectApi(id: number, options?: { restore?: boolean }) {
     folderId: row.folder_id,
     ...data,
     dirty: false,
+    preview: options?.preview,
     snapshot: '',
     mode: 'edit',
     detail,
@@ -1937,7 +1959,15 @@ async function onSelectApi(id: number, options?: { restore?: boolean }) {
     requestPaneTab: 'body',
     responseScrollTop: 0,
   }
-  tabs.value.push(tab)
+  const previewIndex = options?.preview && !options.restore
+    ? tabs.value.findIndex((item) => item.preview && !item.dirty)
+    : -1
+  if (previewIndex >= 0) {
+    void disposeWsTab(tabs.value[previewIndex].id)
+    tabs.value[previewIndex] = tab
+  } else {
+    tabs.value.push(tab)
+  }
   activeTabId.value = tab.id
   applyTabToForm(tab, { skipReveal: true })
   if (!options?.restore && !restoringTabs) void persistTabLayout()
@@ -2089,6 +2119,11 @@ async function onSelectApi(id: number, options?: { restore?: boolean }) {
 .req-tab.active {
   background: var(--color-tab-active);
   color: var(--color-text);
+}
+
+.req-tab.preview .method,
+.req-tab.preview .req-tab-name {
+  font-style: italic;
 }
 
 .req-tab-name {

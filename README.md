@@ -175,7 +175,7 @@ Build on the target OS (Windows for exe/msi, macOS for app/dmg).
 - [x] Web API-doc view styling
 - [ ] Built-in / multi-database support (PostgreSQL only for now)
 - [x] Dictionary library
-- [ ] TCP / UDP support
+- [x] TCP / UDP support
 - [ ] Pre-request and post-response scripts
 
 ## License

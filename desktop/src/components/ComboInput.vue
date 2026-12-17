@@ -12,7 +12,7 @@
       :placeholder="placeholder"
       @input="onInput"
       @focus="onFocus"
-      @keydown.escape="close"
+      @keydown.escape.stop="close"
     />
     <button
       type="button"
@@ -257,7 +257,7 @@ onUnmounted(() => {
 
 .combo-input__menu {
   position: fixed;
-  z-index: 4000;
+  z-index: 6000;
   max-height: 320px;
   overflow: auto;
   padding: 6px;

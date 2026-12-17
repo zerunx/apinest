@@ -5,7 +5,7 @@ import { clearAuth, getAccessToken, getRefreshToken, getStoredUser, saveAuth } f
 import { clearWorkspaceLayoutSession } from '@/utils/workspace-layout-storage'
 
 const user = ref<UserProfile | null>(getStoredUser())
-let bootstrapTask: Promise<void> | null = null
+let bootstrapTask: { token: string; promise: Promise<void> } | null = null
 
 export function useAuth() {
   const isLoggedIn = computed(() => !!user.value)
@@ -17,22 +17,22 @@ export function useAuth() {
       return
     }
 
-    if (!bootstrapTask) {
-      bootstrapTask = (async () => {
-        try {
-          const profile = await fetchCurrentUser()
-          user.value = profile
-          saveAuth(token, getRefreshToken(), profile)
-        } catch {
-          clearAuth()
-          user.value = null
-        } finally {
-          bootstrapTask = null
-        }
-      })()
-    }
-
-    await bootstrapTask
+    if (bootstrapTask?.token === token) return bootstrapTask.promise
+    const promise = fetchCurrentUser()
+      .then((profile) => {
+        if (token !== getAccessToken()) return
+        user.value = profile
+        saveAuth(token, getRefreshToken(), profile)
+      })
+      .catch(() => {
+        // Only a matching 401 should remove stored credentials.
+        if (!getAccessToken() || getAccessToken() === token) user.value = null
+      })
+      .finally(() => {
+        if (bootstrapTask?.promise === promise) bootstrapTask = null
+      })
+    bootstrapTask = { token, promise }
+    return promise
   }
 
   async function login(payload: LoginPayload) {

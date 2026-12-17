@@ -1,3 +1,4 @@
+import { foldedRanges } from '@codemirror/language'
 import { EditorView, layer, type LayerMarker } from '@codemirror/view'
 
 function layerOrigin(view: EditorView): { left: number; top: number } {
@@ -55,19 +56,35 @@ function selectedSpaceMarkers(view: EditorView): LayerMarker[] {
     const from = Math.max(range.from, view.viewport.from)
     const to = Math.min(range.to, view.viewport.to)
     if (from >= to) continue
-    const text = view.state.doc.sliceString(from, to)
-    for (let i = 0; i < text.length; i += 1) {
-      if (text[i] !== ' ') continue
-      const pos = from + i
-      const start = view.coordsAtPos(pos, 1)
-      const end = view.coordsAtPos(pos + 1, -1)
-      if (!start || !end) continue
-      const width = Math.max(0, end.left - start.left)
-      const height = Math.max(0, start.bottom - start.top)
-      if (width < 0.5 || height < 0.5) continue
-      const left = (start.left + end.left) / 2 - origin.left - size / 2
-      const top = start.top + height / 2 - origin.top - size / 2
-      markers.push(new SelectedSpaceMarker(left, top, size))
+    // Folded JSON stays inside the viewport range. Skip it, or every indent
+    // space in the hidden body is measured on each drag step.
+    const folds = foldedRanges(view.state)
+    let pos = from
+    while (pos < to) {
+      const cursor = folds.iter(pos)
+      let sliceTo = to
+      if (cursor.value != null && cursor.to > pos) {
+        if (cursor.from <= pos && pos < cursor.to) {
+          pos = Math.min(to, cursor.to)
+          continue
+        }
+        if (cursor.from > pos && cursor.from < to) sliceTo = cursor.from
+      }
+      const text = view.state.doc.sliceString(pos, sliceTo)
+      for (let i = 0; i < text.length; i += 1) {
+        if (text[i] !== ' ') continue
+        const at = pos + i
+        const start = view.coordsAtPos(at, 1)
+        const end = view.coordsAtPos(at + 1, -1)
+        if (!start || !end) continue
+        const width = Math.max(0, end.left - start.left)
+        const height = Math.max(0, start.bottom - start.top)
+        if (width < 0.5 || height < 0.5) continue
+        const left = (start.left + end.left) / 2 - origin.left - size / 2
+        const top = start.top + height / 2 - origin.top - size / 2
+        markers.push(new SelectedSpaceMarker(left, top, size))
+      }
+      pos = sliceTo
     }
   }
   return markers

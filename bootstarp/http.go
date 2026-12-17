@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"nest-api/configs"
 	"nest-api/internal/middleware"
@@ -26,8 +27,8 @@ func InitHTTP() {
 	_ = r.SetTrustedProxies(nil)
 
 	r.Use(
-		gin.Logger(),
-		middleware.CORS(),
+		gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: true}),
+		responseHeaders,
 		middleware.Recovery(),
 	)
 
@@ -56,9 +57,24 @@ func InitHTTP() {
 
 	logger.Info("HTTP Server Starting", "addr", addr, "installed", runtime.IsInstalled(), "web_root", webRoot)
 
-	if err := r.Run(addr); err != nil {
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       90 * time.Second,
+	}
+	if err := server.ListenAndServe(); err != nil {
 		logger.Error("HTTP Server Stopped", err)
 	}
+}
+
+func responseHeaders(c *gin.Context) {
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Referrer-Policy", "no-referrer")
+	if strings.HasPrefix(c.Request.URL.Path, "/api/") {
+		c.Header("Cache-Control", "no-store")
+	}
+	c.Next()
 }
 
 func spaFallback(webRoot string) gin.HandlerFunc {

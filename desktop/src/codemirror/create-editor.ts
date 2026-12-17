@@ -1,4 +1,4 @@
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, placeholder as placeholderExt, drawSelection } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import {
@@ -19,8 +19,24 @@ import { wrappedLineIndent } from './wrap-indent'
 import { editorTheme } from './theme'
 import { wrapSelectionQuotes } from './wrap-selection-quotes'
 import { indentWithTabStop } from './indent-tab'
+import { envVarExtension } from './env-var'
+import { widgetBufferFix } from './widget-buffer'
 
 const INDENT = '    '
+
+/**
+ * WebView2 paints a lone selected space as solid white when the native
+ * selection background is `transparent`. A 1% wash keeps that cell the same
+ * color as the rounded selection behind it.
+ */
+const nativeSelectionFix = Prec.highest(
+  EditorView.theme({
+    '.cm-line::selection, .cm-line ::selection, .cm-content::selection, .cm-content ::selection, .cm-content :focus::selection, .cm-content :focus ::selection': {
+      backgroundColor: '#ffffff01 !important',
+      color: 'inherit !important',
+    },
+  }),
+)
 
 function editableExtension(readonly: boolean): Extension {
   return [EditorView.editable.of(true), EditorState.readOnly.of(readonly)]
@@ -94,6 +110,8 @@ export function createCodeMirror(options: CreateCodeMirrorOptions): CodeMirrorHa
         roundedSelectionLayer,
         history(),
         drawSelection({ cursorBlinkRate: 1200 }),
+        widgetBufferFix,
+        nativeSelectionFix,
         EditorView.lineWrapping,
         wrappedLineIndent,
         indentUnit.of(INDENT),
@@ -106,6 +124,7 @@ export function createCodeMirror(options: CreateCodeMirrorOptions): CodeMirrorHa
         editable.of(editableExtension(options.readonly ?? false)),
         gutters.of(gutterExtension(showLineNumbers, currentLanguage)),
         wrapSelectionQuotes,
+        envVarExtension(),
         keymap.of([...defaultKeymap, ...historyKeymap, ...foldKeymap, indentWithTabStop]),
         searchExtension(),
         EditorView.contentAttributes.of({ spellcheck: 'false' }),

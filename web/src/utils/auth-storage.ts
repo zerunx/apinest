@@ -4,6 +4,12 @@ const ACCESS_TOKEN_KEY = 'apinest_access_token'
 const REFRESH_TOKEN_KEY = 'apinest_refresh_token'
 const USER_KEY = 'apinest_user'
 
+export function loginDestination(value: unknown): string {
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return '/home'
+  if (value.includes('\\') || /[\r\n\t]/.test(value)) return '/home'
+  return value
+}
+
 export function getAccessToken() {
   return localStorage.getItem(ACCESS_TOKEN_KEY) || ''
 }

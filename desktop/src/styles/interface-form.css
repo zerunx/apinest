@@ -19,8 +19,9 @@
   --raw-editor-selection: rgba(0, 0, 0, 0.16);
   --raw-hl-space-dot: rgba(0, 0, 0, 0.32);
   --raw-editor-cursor-width: 2px;
-  --raw-editor-cursor-height: 17px;
-  --raw-editor-cursor-nudge-y: 0px;
+  --raw-editor-line-height: 20px;
+  --raw-editor-cursor-height: 18px;
+  --raw-editor-cursor-nudge-y: -2px;
   --raw-editor-selection-radius: 4px;
   --raw-editor-bracket-match: var(--raw-editor-selection);
   --raw-find-match: rgba(234, 179, 8, 0.38);
@@ -36,6 +37,12 @@
   --raw-hl-attr: #ff0000;
   --raw-hl-comment: #008000;
   --raw-hl-error: #d13438;
+  --url-var-ok: #49cc90;
+  --url-var-ok-fill: rgba(26, 122, 86, 0.07);
+  --url-var-ok-line: rgba(26, 122, 86, 0.22);
+  --url-var-missing: #f56c6c;
+  --url-var-missing-fill: rgba(180, 35, 24, 0.06);
+  --url-var-missing-line: rgba(180, 35, 24, 0.26);
 }
 
 :root[data-theme='dark'] {
@@ -54,8 +61,6 @@
   --raw-editor-selection: rgba(255, 255, 255, 0.22);
   --raw-hl-space-dot: rgba(0, 0, 0, 0.2);
   --raw-editor-cursor-width: 2px;
-  --raw-editor-cursor-height: 17px;
-  --raw-editor-cursor-nudge-y: 0px;
   --raw-editor-selection-radius: 3px;
   --raw-editor-bracket-match: var(--raw-editor-selection);
   --raw-find-match: rgba(234, 179, 8, 0.32);
@@ -71,6 +76,12 @@
   --raw-hl-attr: #9cdcfe;
   --raw-hl-comment: #6a9955;
   --raw-hl-error: #f14c4c;
+  --url-var-ok: #49cc90;
+  --url-var-ok-fill: rgba(143, 206, 171, 0.1);
+  --url-var-ok-line: rgba(143, 206, 171, 0.32);
+  --url-var-missing: #f56c6c;
+  --url-var-missing-fill: rgba(240, 168, 164, 0.1);
+  --url-var-missing-line: rgba(240, 168, 164, 0.34);
 }
 
 .interface-editor {
@@ -722,6 +733,7 @@
   min-width: 0;
   display: flex;
   align-items: stretch;
+  cursor: text;
 }
 
 .interface-url-bar__url-wrap--locked {
@@ -740,7 +752,8 @@
 .interface-url-bar__url-highlight {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  /* Above the caret so a glyph that reaches the caret edge stays intact. */
+  z-index: 1;
   margin: 0;
   padding: 0 10px;
   overflow: hidden;
@@ -754,13 +767,44 @@
   box-sizing: border-box;
 }
 
-/* Same glyphs as input — color only (no outline/padding that shifts layout). */
+/* Gap sits outside the frame, between the block and the next URL character.
+   --url-var-gap is also read in script so the caret follows the same offset. */
+.interface-url-bar__url-highlight {
+  --url-var-gap: 6px;
+  --url-var-outset: 3px;
+}
+
+.interface-url-bar__url-highlight .url-var {
+  position: relative;
+  background: none;
+  margin: 0 var(--url-var-gap);
+}
+
+.interface-url-bar__url-highlight .url-var::before {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--url-var-outset));
+  right: calc(-1 * var(--url-var-outset));
+  top: 50%;
+  height: 20px;
+  transform: translateY(-50%);
+  box-sizing: border-box;
+  border: 1px solid var(--url-var-line);
+  border-radius: 3px;
+  background: var(--url-var-fill);
+  pointer-events: none;
+}
+
 .interface-url-bar__url-highlight .url-var--ok {
-  color: #49cc90;
+  color: var(--url-var-ok);
+  --url-var-fill: var(--url-var-ok-fill);
+  --url-var-line: var(--url-var-ok-line);
 }
 
 .interface-url-bar__url-highlight .url-var--missing {
-  color: #f56c6c;
+  color: var(--url-var-missing);
+  --url-var-fill: var(--url-var-missing-fill);
+  --url-var-line: var(--url-var-missing-line);
 }
 
 .url-var-tip {
@@ -793,11 +837,11 @@
 .url-var-tip__key {
   font-weight: 600;
   margin-bottom: 2px;
-  color: #49cc90;
+  color: var(--url-var-ok);
 }
 
 .url-var-tip--missing .url-var-tip__key {
-  color: #f56c6c;
+  color: var(--url-var-missing);
 }
 
 .url-var-tip__value {
@@ -809,20 +853,76 @@
 
 .interface-url-bar__url {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   flex: 1;
   min-width: 0;
   width: 100%;
   color: transparent !important;
-  caret-color: var(--color-interface-field-text);
+  caret-color: transparent;
+  cursor: text;
   background: transparent !important;
   -webkit-text-fill-color: transparent;
 }
 
 .interface-url-bar__url::selection {
-  background: color-mix(in srgb, var(--color-interface-accent) 28%, transparent);
+  background: transparent;
   color: transparent;
   -webkit-text-fill-color: transparent;
+}
+
+.interface-url-bar__url-text {
+  position: relative;
+  z-index: 1;
+}
+
+.interface-url-bar__url-sel-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.interface-url-bar__url-sel,
+.interface-url-bar__url-caret {
+  position: absolute;
+  pointer-events: none;
+}
+
+.interface-url-bar__url-sel {
+  top: 5px;
+  height: 24px;
+  background: var(--field-selection);
+  border-radius: 3px;
+}
+
+.interface-url-bar__url-caret {
+  top: 7px;
+  height: 18px;
+}
+
+.interface-url-bar__url-caret {
+  z-index: 0;
+  display: none;
+  width: 1.5px;
+  margin-left: -1px;
+  background: var(--color-interface-field-text);
+  pointer-events: none;
+  /* Same cadence as the raw editor cursor (cursorBlinkRate: 1200). */
+  animation: steps(1) url-caret-blink 1.2s infinite;
+}
+
+/* Two identical animations so a move can restart the blink without a style recalc.
+   While the caret is moving it stays on the visible half, same as CodeMirror. */
+@keyframes url-caret-blink {
+  0% {}
+  50% { opacity: 0; }
+  100% {}
+}
+
+@keyframes url-caret-blink-2 {
+  0% {}
+  50% { opacity: 0; }
+  100% {}
 }
 
 .interface-meta-row {

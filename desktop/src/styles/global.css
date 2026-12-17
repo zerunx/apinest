@@ -2,6 +2,7 @@
 :root[data-theme='light'] {
   --color-primary: #007acc;
   --color-primary-light: #1a8ad4;
+  --field-selection: color-mix(in srgb, var(--color-primary) 40%, transparent);
   --color-primary-hover: color-mix(in srgb, var(--color-primary) 72%, #000);
   --color-bg: #f3f3f3;
   --color-surface: #ffffff;
@@ -103,6 +104,19 @@
 
 * {
   box-sizing: border-box;
+}
+
+::selection {
+  background: var(--field-selection);
+  color: inherit;
+}
+
+/* Raw keeps its own selection layer. A transparent native ::selection makes
+   WebView2 paint an isolated space as a solid white block. */
+.cm-editor.cm-focused .cm-scroller .cm-content ::selection,
+.cm-editor .cm-scroller .cm-content ::selection {
+  background-color: #ffffff01 !important;
+  color: inherit !important;
 }
 
 *:not(.tree-wrap) {

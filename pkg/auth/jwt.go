@@ -36,11 +36,11 @@ func (j *JWT) GenerateToken(claims jwtv5.Claims) (string, error) {
 func (j *JWT) ParseToken(tokenStr string, claims jwtv5.Claims) error {
 	token, err := jwtv5.ParseWithClaims(tokenStr, claims,
 		func(token *jwtv5.Token) (interface{}, error) {
-			if _, ok := token.Method.(*jwtv5.SigningMethodHMAC); !ok {
+			if token.Method != jwtv5.SigningMethodHS256 {
 				return nil, ErrInvalidSigningMethod
 			}
 			return j.secret, nil
-		},
+		}, jwtv5.WithExpirationRequired(),
 	)
 	if err != nil {
 

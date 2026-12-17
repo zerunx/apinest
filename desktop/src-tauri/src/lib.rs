@@ -93,6 +93,7 @@ pub fn run() {
             delete_workspace_dictionary,
             import_system_dictionary,
             send_http_request,
+            send_socket_request,
             cancel_http_request,
             ws_connect,
             ws_send,

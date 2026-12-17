@@ -11,7 +11,7 @@ const router = createRouter({
       path: '/install',
       name: 'install',
       component: () => import('@/views/install/InstallView.vue'),
-      meta: { title: '系统安装', public: true, installOnly: true },
+      meta: { titleKey: 'install.title', public: true, installOnly: true },
     },
     {
       path: '/login',
@@ -22,7 +22,7 @@ const router = createRouter({
           path: '',
           name: 'login',
           component: () => import('@/views/auth/LoginView.vue'),
-          meta: { title: '登录', guestOnly: true },
+          meta: { titleKey: 'auth.login.title', guestOnly: true },
         },
       ],
     },
@@ -35,7 +35,7 @@ const router = createRouter({
           path: '',
           name: 'register',
           component: () => import('@/views/auth/RegisterView.vue'),
-          meta: { title: '注册', guestOnly: true },
+          meta: { titleKey: 'auth.register.title', guestOnly: true },
         },
       ],
     },
@@ -48,7 +48,7 @@ const router = createRouter({
           path: '',
           name: 'invite',
           component: () => import('@/views/auth/InviteAcceptView.vue'),
-          meta: { title: '加入工作空间' },
+          meta: { titleKey: 'invite.title' },
         },
       ],
     },
@@ -61,7 +61,7 @@ const router = createRouter({
           path: '',
           name: 'share',
           component: () => import('@/views/share/ShareView.vue'),
-          meta: { title: '项目分享' },
+          meta: { titleKey: 'share.title' },
         },
       ],
     },
@@ -78,7 +78,7 @@ const router = createRouter({
           path: 'home',
           name: 'home',
           component: () => import('@/views/workspace/WorkspaceView.vue'),
-          meta: { title: '工作空间' },
+          meta: { titleKey: 'workspace.workspace' },
         },
         {
           path: 'admin/settings',
@@ -87,7 +87,7 @@ const router = createRouter({
             default: () => import('@/views/workspace/WorkspaceView.vue'),
             overlay: () => import('@/views/admin/SettingsView.vue'),
           },
-          meta: { title: '系统设置', requiresAdmin: true, overlay: true },
+          meta: { titleKey: 'admin.title', requiresAdmin: true, overlay: true },
         },
       ],
     },
@@ -119,9 +119,6 @@ export function markAppInstalled() {
 }
 
 router.beforeEach(async (to, _from, next) => {
-  const title = to.meta.title as string | undefined
-  document.title = title ? `${title} - ApiNest` : 'ApiNest'
-
   if (!installChecked) {
     await loadInstallStatus()
   }

@@ -8,7 +8,7 @@ use tauri::State;
 use crate::commands::auth::current_server_id;
 use crate::commands::catalog::InterfaceRow;
 use crate::commands::http_send::{
-    apply_vars, HeaderPair, SendResponse, CONNECT_TIMEOUT_SECS, DEFAULT_TIMEOUT_SECS,
+    apply_vars, record_history, HeaderPair, SendResponse, CONNECT_TIMEOUT_SECS, DEFAULT_TIMEOUT_SECS,
 };
 use crate::db::{get_setting, next_local_id, now_iso, Db};
 use crate::error::{AppError, AppResult};
@@ -132,7 +132,6 @@ pub async fn invoke_grpc(db: State<'_, Db>, args: InvokeGrpcArgs) -> AppResult<S
     let rpc_path = apply_vars(&args.rpc_path, &vars);
     let message_json = apply_vars(&args.message_json, &vars);
 
-    let mut stored_metadata = Vec::new();
     let mut call_metadata = Vec::new();
     for h in &args.metadata {
         if h.enabled == Some(false) || h.key.trim().is_empty() {
@@ -140,11 +139,6 @@ pub async fn invoke_grpc(db: State<'_, Db>, args: InvokeGrpcArgs) -> AppResult<S
         }
         let key = apply_vars(&h.key, &vars);
         let value = apply_vars(&h.value, &vars);
-        stored_metadata.push(HeaderPair {
-            key: key.clone(),
-            value: value.clone(),
-            enabled: Some(true),
-        });
         call_metadata.push((key, value));
     }
 
@@ -179,44 +173,14 @@ pub async fn invoke_grpc(db: State<'_, Db>, args: InvokeGrpcArgs) -> AppResult<S
         })
         .collect();
 
-    let request_json = serde_json::to_string(&json!({
-        "method": "GRPC",
-        "url": format!("{endpoint}/{rpc_path}"),
-        "headers": stored_metadata,
-        "body": message_json,
-        "rpc_path": rpc_path,
-    }))?;
-    let response_json = serde_json::to_string(&json!({
-        "status": result.status,
-        "status_text": result.status_text,
-        "headers": resp_headers,
-        "body": result.body,
-    }))?;
-    let created_at = now_iso();
-    let interface_id = args.interface_id;
-    let history_url = format!("{endpoint}/{rpc_path}");
-    let status_code = result.status as i64;
-    let duration_ms = result.duration_ms;
-
-    let history_id = db.with_conn(|conn| {
-        conn.execute(
-            "INSERT INTO request_history(
-               interface_id, method, url, request_json, status_code, response_json, duration_ms, created_at
-             ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-            params![
-                interface_id,
-                "GRPC",
-                history_url,
-                request_json,
-                status_code,
-                response_json,
-                duration_ms as i64,
-                created_at
-            ],
-        )?;
-        Ok(conn.last_insert_rowid())
-    })?;
-
+    let history_id = record_history(
+        &db,
+        args.interface_id,
+        "GRPC",
+        &format!("{endpoint}/{rpc_path}"),
+        result.status as i64,
+        result.duration_ms,
+    )?;
     Ok(SendResponse {
         status: result.status,
         status_text: result.status_text,

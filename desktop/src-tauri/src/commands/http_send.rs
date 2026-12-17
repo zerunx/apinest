@@ -30,7 +30,7 @@ impl HttpRequestHub {
         }
     }
 
-    fn register(&self, request_id: &str) -> oneshot::Receiver<()> {
+    pub(super) fn register(&self, request_id: &str) -> oneshot::Receiver<()> {
         let (tx, rx) = oneshot::channel();
         if let Ok(mut map) = self.inner.lock() {
             if let Some(prev) = map.insert(request_id.to_string(), tx) {
@@ -40,7 +40,7 @@ impl HttpRequestHub {
         rx
     }
 
-    fn unregister(&self, request_id: &str) {
+    pub(super) fn unregister(&self, request_id: &str) {
         if let Ok(mut map) = self.inner.lock() {
             map.remove(request_id);
         }
@@ -160,9 +160,6 @@ pub struct SendResponse {
 struct PreparedRequest {
     method: Method,
     url: String,
-    stored_headers: Vec<HeaderPair>,
-    /// Raw text body for history (non-multipart only).
-    body_text: Option<String>,
     /// Exact bytes to send (raw UTF-8 or multipart).
     body_bytes: Option<Vec<u8>>,
     header_map: HeaderMap,
@@ -311,7 +308,6 @@ fn prepare_request(
         .map_err(|_| AppError::msg(format!("invalid method: {}", args.method)))?;
 
     let mut header_map = HeaderMap::new();
-    let mut stored_headers = Vec::new();
     for h in &args.headers {
         if h.enabled == Some(false) || h.key.trim().is_empty() {
             continue;
@@ -321,11 +317,6 @@ fn prepare_request(
         if multipart.is_some() && is_multipart_managed_header(&key) {
             continue;
         }
-        stored_headers.push(HeaderPair {
-            key: key.clone(),
-            value: value.clone(),
-            enabled: Some(true),
-        });
         let name = HeaderName::from_bytes(key.as_bytes())
             .map_err(|_| AppError::msg(format!("invalid header name: {key}")))?;
         let val = HeaderValue::from_str(&value)
@@ -344,14 +335,12 @@ fn prepare_request(
         );
         Some(bytes)
     } else {
-        body_text.as_ref().map(|s| s.as_bytes().to_vec())
+        body_text.map(String::into_bytes)
     };
 
     Ok(PreparedRequest {
         method,
         url,
-        stored_headers,
-        body_text,
         body_bytes,
         header_map,
         timeout_secs,
@@ -360,6 +349,7 @@ fn prepare_request(
 }
 
 fn map_reqwest_error(e: reqwest::Error, timeout_secs: u64) -> AppError {
+    let e = e.without_url();
     let detail = error_chain(&e);
     if e.is_timeout() {
         let timeout_label = if timeout_secs == 0 {
@@ -427,30 +417,57 @@ async fn execute_http_request(
             enabled: Some(true),
         });
     }
-    let resp_body = resp.text().await.unwrap_or_default();
+    let resp_body = resp.text().await.map_err(|e| map_reqwest_error(e, timeout_secs))?;
 
     Ok((status_code, status_text, resp_headers, resp_body, duration_ms))
 }
 
-fn sanitize_form_data_for_history(fields: &[FormDataField]) -> Vec<serde_json::Value> {
-    fields
-        .iter()
-        .map(|field| {
-            if field.field_type == "file" {
-                serde_json::json!({
-                    "name": field.name,
-                    "type": "file",
-                    "file_name": field.file_name,
-                })
-            } else {
-                serde_json::json!({
-                    "name": field.name,
-                    "type": "string",
-                    "value": field.value,
-                })
-            }
-        })
-        .collect()
+// History only displays metadata. Keep credentials and payloads out of SQLite.
+fn history_url(raw: &str) -> String {
+    let Ok(mut url) = Url::parse(raw) else {
+        return String::new();
+    };
+    if !matches!(url.scheme(), "http" | "https" | "tcp" | "udp") || !url.has_host() {
+        return String::new();
+    }
+    let _ = url.set_password(None);
+    let _ = url.set_username("");
+    url.set_query(None);
+    url.set_fragment(None);
+    url.into()
+}
+
+pub(crate) fn record_history(
+    db: &Db,
+    interface_id: Option<i64>,
+    method: &str,
+    url: &str,
+    status: i64,
+    duration_ms: u128,
+) -> AppResult<i64> {
+    let url = history_url(url);
+    db.with_conn(|conn| {
+        conn.execute(
+            "INSERT INTO request_history(interface_id, method, url, status_code, duration_ms, created_at)
+             VALUES(?1,?2,?3,?4,?5,?6)",
+            params![interface_id, method, url, status, duration_ms as i64, now_iso()],
+        )?;
+        Ok(conn.last_insert_rowid())
+    })
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::history_url;
+
+    #[test]
+    fn strips_credentials_query_and_fragment() {
+        assert_eq!(
+            history_url("https://user:pass@example.org:8443/path?token=secret#private"),
+            "https://example.org:8443/path"
+        );
+        assert_eq!(history_url("invalid?secret"), "");
+    }
 }
 
 /// Folder headers first; interface headers override same key (case-insensitive).
@@ -489,7 +506,7 @@ fn parse_folder_headers_json(raw: &str) -> Vec<HeaderPair> {
     serde_json::from_str::<Vec<HeaderPair>>(raw).unwrap_or_default()
 }
 
-fn resolve_request_options(
+pub(super) fn resolve_request_options(
     conn: &rusqlite::Connection,
     folder_id: Option<i64>,
     interface_id: Option<i64>,
@@ -585,9 +602,6 @@ pub async fn send_http_request(
     let method = args.method.clone();
     let interface_id = args.interface_id;
     let url = prepared.url.clone();
-    let stored_headers = prepared.stored_headers.clone();
-    let request_body = prepared.body_text.clone();
-    let form_data = args.form_data.clone();
     let request_id = args
         .request_id
         .as_ref()
@@ -612,47 +626,9 @@ pub async fn send_http_request(
 
     let (status_code, status_text, resp_headers, resp_body, duration_ms) = send_result?;
 
-    let request_json = if let Some(ref fields) = form_data {
-        serde_json::to_string(&serde_json::json!({
-            "method": method,
-            "url": url,
-            "headers": stored_headers,
-            "form_data": sanitize_form_data_for_history(fields),
-        }))?
-    } else {
-        serde_json::to_string(&serde_json::json!({
-            "method": method,
-            "url": url,
-            "headers": stored_headers,
-            "body": request_body,
-        }))?
-    };
-    let response_json = serde_json::to_string(&serde_json::json!({
-        "status": status_code,
-        "headers": resp_headers,
-        "body": resp_body,
-    }))?;
-    let created_at = now_iso();
-
-    let history_id = db.with_conn(|conn| {
-        conn.execute(
-            "INSERT INTO request_history(
-               interface_id, method, url, request_json, status_code, response_json, duration_ms, created_at
-             ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-            params![
-                interface_id,
-                method.to_uppercase(),
-                url,
-                request_json,
-                status_code as i64,
-                response_json,
-                duration_ms as i64,
-                created_at
-            ],
-        )?;
-        Ok(conn.last_insert_rowid())
-    })?;
-
+    let history_id = record_history(
+        &db, interface_id, &method.to_uppercase(), &url, status_code as i64, duration_ms,
+    )?;
     Ok(SendResponse {
         status: status_code,
         status_text,
@@ -676,7 +652,7 @@ pub struct HistoryItem {
 
 #[tauri::command]
 pub fn list_request_history(db: State<'_, Db>, limit: Option<i64>) -> AppResult<Vec<HistoryItem>> {
-    let limit = limit.unwrap_or(50);
+    let limit = limit.unwrap_or(50).clamp(1, 500);
     db.with_conn(|conn| {
         let mut stmt = conn.prepare(
             "SELECT id, interface_id, method, url, status_code, duration_ms, created_at

@@ -4,11 +4,16 @@ use serde_json::{json, Value};
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 
-use crate::commands::auth::{current_auth, current_server_id};
+use crate::commands::auth::current_server_id;
 use crate::db::{next_local_id, now_iso, Db};
 use crate::error::{AppError, AppResult};
 use crate::grpc::store::{attach_grpc_rpcs, replace_grpc_rpcs_from_detail};
-use crate::nest::{ImportApiResult, NestClient};
+
+#[derive(Debug, serde::Serialize)]
+pub struct ImportApiResult {
+    pub folders: i64,
+    pub apis: i64,
+}
 
 #[derive(Debug, Deserialize)]
 pub struct ExportApisArgs {
@@ -34,13 +39,6 @@ pub struct SaveJsonFileArgs {
 #[tauri::command]
 pub fn export_apinest(db: State<'_, Db>, args: ExportApisArgs) -> AppResult<Value> {
     let server_id = current_server_id(&db)?;
-    let is_local = is_local_project(&db, server_id, args.project_id)?;
-    if !is_local {
-        if let Ok((base_url, token)) = current_auth(&db) {
-            let client = NestClient::with_timeout(&base_url, Some(token), 60)?;
-            return client.export_apinest(args.workspace_id, args.project_id, args.folder_id);
-        }
-    }
     db.with_conn(|conn| export_local(conn, server_id, args.workspace_id, args.project_id, args.folder_id))
 }
 
@@ -88,18 +86,6 @@ pub fn import_apinest(db: State<'_, Db>, args: ImportApisArgs) -> AppResult<Impo
         _ => return Err(AppError::msg("该导入格式暂未支持")),
     }
     let server_id = current_server_id(&db)?;
-    let is_local = is_local_project(&db, server_id, args.project_id)?;
-    if !is_local {
-        if let Ok((base_url, token)) = current_auth(&db) {
-            let client = NestClient::with_timeout(&base_url, Some(token), 180)?;
-            return client.import_apinest(
-                args.workspace_id,
-                args.project_id,
-                &source,
-                &args.document,
-            );
-        }
-    }
 
     let document = match source.as_str() {
         "postman" => super::postman::convert_postman_collection(&args.document)?,
@@ -108,7 +94,7 @@ pub fn import_apinest(db: State<'_, Db>, args: ImportApisArgs) -> AppResult<Impo
         "eolink" => super::eolink::convert_eolink_document(&args.document)?,
         "apifox" => super::apifox::convert_apifox_document(&args.document)?,
         "yapi" => super::yapi::convert_yapi_document(&args.document)?,
-        _ => args.document.clone(),
+        _ => args.document,
     };
     db.with_conn(|conn| {
         import_local(
@@ -118,19 +104,6 @@ pub fn import_apinest(db: State<'_, Db>, args: ImportApisArgs) -> AppResult<Impo
             args.project_id,
             &document,
         )
-    })
-}
-
-fn is_local_project(db: &Db, server_id: i64, project_id: i64) -> AppResult<bool> {
-    db.with_conn(|conn| {
-        let flag: i64 = conn
-            .query_row(
-                "SELECT IFNULL(is_local, 0) FROM projects WHERE server_id = ?1 AND id = ?2",
-                params![server_id, project_id],
-                |r| r.get(0),
-            )
-            .unwrap_or(1);
-        Ok(flag == 1)
     })
 }
 
@@ -182,7 +155,7 @@ pub(crate) fn export_local(
         })?
         .collect::<Result<Vec<_>, _>>()?;
 
-    let folder_id = folder_id.filter(|id| *id > 0);
+    let folder_id = folder_id.filter(|id| *id != 0);
     let (scope, tree) = if let Some(root_id) = folder_id {
         let name = folders
             .iter()
@@ -200,7 +173,7 @@ pub(crate) fn export_local(
             .filter(|(_, fid, _, _, _, _, _)| allowed.contains(fid))
             .cloned()
             .collect();
-        let children = build_local_tree(conn, server_id, &tree_folders, &tree_apis, root_id);
+        let children = build_local_tree(conn, server_id, &tree_folders, &tree_apis, root_id)?;
         (
             "folder",
             json!([{
@@ -212,7 +185,7 @@ pub(crate) fn export_local(
     } else {
         (
             "project",
-            Value::Array(build_local_tree(conn, server_id, &folders, &apis, 0)),
+            Value::Array(build_local_tree(conn, server_id, &folders, &apis, 0)?),
         )
     };
 
@@ -246,7 +219,7 @@ fn build_local_tree(
     folders: &[(i64, i64, String)],
     apis: &[(i64, i64, String, String, String, i64, Option<String>)],
     parent_id: i64,
-) -> Vec<Value> {
+) -> AppResult<Vec<Value>> {
     let mut nodes = Vec::new();
     for (id, pid, name) in folders {
         if *pid != parent_id {
@@ -255,7 +228,7 @@ fn build_local_tree(
         nodes.push(json!({
             "type": "folder",
             "name": name,
-            "children": build_local_tree(conn, server_id, folders, apis, *id),
+            "children": build_local_tree(conn, server_id, folders, apis, *id)?,
         }));
     }
     for (id, fid, name, method, url, status, payload) in apis {
@@ -264,9 +237,9 @@ fn build_local_tree(
         }
         nodes.push(local_api_node(
             conn, server_id, *id, name, method, url, *status, payload.as_deref(),
-        ));
+        )?);
     }
-    nodes
+    Ok(nodes)
 }
 
 fn local_api_node(
@@ -278,10 +251,9 @@ fn local_api_node(
     url: &str,
     status: i64,
     payload: Option<&str>,
-) -> Value {
-    let mut detail = payload
-        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-        .unwrap_or_else(|| json!({}));
+) -> AppResult<Value> {
+    let raw = payload.ok_or_else(|| AppError::msg(format!("接口 {name} 缺少本地详情，请先手动同步下载")))?;
+    let mut detail: Value = serde_json::from_str(raw)?;
     attach_grpc_rpcs(conn, server_id, interface_id, &mut detail);
     let grpc = detail.get("grpc").cloned();
     let mut node = json!({
@@ -302,12 +274,15 @@ fn local_api_node(
         "response_results": detail.get("response_results").cloned().unwrap_or_else(|| json!([])),
         "response_examples": detail.get("response_examples").cloned().unwrap_or_else(|| json!([])),
     });
+    if let Some(protocol) = detail.get("protocol") {
+        node["protocol"] = protocol.clone();
+    }
     if let Some(grpc) = grpc {
         if let Some(obj) = node.as_object_mut() {
             obj.insert("grpc".into(), grpc);
         }
     }
-    node
+    Ok(node)
 }
 
 fn import_local(
@@ -576,4 +551,41 @@ fn unique_folder_name(
         candidate = format!("{base} ({i})");
         i += 1;
     }
+}
+
+#[test]
+fn offline_round_trip_in_synced_project() -> AppResult<()> {
+    let conn = Connection::open_in_memory()?;
+    conn.execute_batch(include_str!("../db/schema.sql"))?;
+    conn.execute_batch(
+        "INSERT INTO projects(id, server_id, workspace_id, name, synced_at, is_local)
+         VALUES (3, 1, 2, 'Synced', '', 0);",
+    )?;
+    let doc = json!({
+        "format": "apinest", "version": 1,
+        "tree": [
+            {"type": "folder", "name": "Group", "children": [{
+                "type": "api", "name": "Test", "method": "POST", "url": "/test",
+                "protocol": "http", "request_body": {"raw": "offline"}
+            }]},
+            {"type": "folder", "name": "Other", "children": []}
+        ]
+    });
+    let result = import_local(&conn, 1, 2, 3, &doc)?;
+    assert_eq!((result.folders, result.apis), (2, 1));
+    let folder: i64 = conn.query_row(
+        "SELECT folder_id FROM interfaces WHERE is_local = 1 AND id < 0",
+        [],
+        |r| r.get(0),
+    )?;
+    assert!(folder < 0);
+    let export = export_local(&conn, 1, 2, 3, Some(folder))?;
+    assert_eq!(export["scope"], "folder");
+    assert_eq!(export["tree"].as_array().unwrap().len(), 1);
+    let api = &export["tree"][0]["children"][0];
+    assert_eq!(api["request_body"]["raw"], "offline");
+    assert_eq!(api["protocol"], "http");
+    conn.execute("DELETE FROM interface_details", [])?;
+    assert!(export_local(&conn, 1, 2, 3, None).is_err());
+    Ok(())
 }

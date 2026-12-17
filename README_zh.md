@@ -172,7 +172,7 @@ pnpm run tauri:build
 - [x] Web端接口查看的样式
 - [ ] 内置 / 多数据库支持（当前仅外部 PostgreSQL）
 - [x] 字典库 
-- [ ] tcp udp 方式
+- [x] tcp udp 方式
 - [ ] 请求接口的前置和后置脚本
 
 ## License

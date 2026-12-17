@@ -50,7 +50,7 @@ function chromeTheme(dark: boolean): Extension {
       '.cm-scroller': {
         fontFamily: 'var(--raw-editor-font-family)',
         fontSize: '13px',
-        lineHeight: '20px',
+        lineHeight: 'var(--raw-editor-line-height)',
         fontKerning: 'none',
         fontVariantLigatures: 'none',
         cursor: 'text',
@@ -61,14 +61,14 @@ function chromeTheme(dark: boolean): Extension {
       },
       '.cm-content': {
         caretColor: 'transparent',
-        lineHeight: '20px',
+        lineHeight: 'var(--raw-editor-line-height)',
         fontKerning: 'none',
         fontVariantLigatures: 'none',
         minHeight: '100%',
         cursor: 'text',
       },
       '.cm-line': {
-        lineHeight: '20px',
+        lineHeight: 'var(--raw-editor-line-height)',
         paddingTop: '0',
         paddingBottom: '0',
       },
@@ -76,8 +76,9 @@ function chromeTheme(dark: boolean): Extension {
         paddingLeft: 'calc(6px + var(--cm-wrap-indent, 0ch))',
         textIndent: 'calc(-1 * var(--cm-wrap-indent, 0ch))',
       },
-      '.cm-line::selection, .cm-line ::selection, .cm-content ::selection': {
-        backgroundColor: 'transparent !important',
+      '.cm-line::selection, .cm-line ::selection, .cm-content::selection, .cm-content ::selection, .cm-content :focus::selection, .cm-content :focus ::selection': {
+        backgroundColor: '#ffffff01 !important',
+        color: 'inherit !important',
       },
       '.cm-roundedSelection': {
         backgroundColor: 'var(--raw-editor-selection)',
@@ -99,7 +100,7 @@ function chromeTheme(dark: boolean): Extension {
         borderLeftStyle: 'solid',
         borderLeftColor: 'var(--color-interface-field-text)',
         marginLeft: '-1px',
-        marginTop: 'var(--raw-editor-cursor-nudge-y)',
+        marginTop: 'calc(var(--raw-editor-cursor-nudge-y) + (var(--raw-editor-line-height) - var(--raw-editor-cursor-height)) / 2)',
         height: 'var(--raw-editor-cursor-height) !important',
       },
       '.cm-gutters': {
@@ -145,7 +146,7 @@ function chromeTheme(dark: boolean): Extension {
       '.cm-foldPlaceholder': {
         backgroundColor: 'transparent',
         border: 'none',
-        padding: '0 4px',
+        margin: '0',
         color: 'var(--raw-hl-punct)',
         cursor: 'pointer',
       },
@@ -196,14 +197,37 @@ export function editorTheme(dark: boolean): Extension {
     syntaxHighlighting(highlightStyle),
     Prec.highest(
       EditorView.theme({
-        '.cm-line::selection, .cm-line ::selection, .cm-content ::selection': {
-          backgroundColor: 'transparent !important',
+        '.cm-line::selection, .cm-line ::selection, .cm-content::selection, .cm-content ::selection, .cm-content :focus::selection, .cm-content :focus ::selection': {
+          backgroundColor: '#ffffff01 !important',
+          color: 'inherit !important',
         },
         '.cm-content': {
           caretColor: 'transparent !important',
         },
         '.cm-selectionLayer': {
           display: 'none',
+        },
+        /* Fold placeholder padding is an empty selected box. WebView2 paints it white. */
+        '.cm-foldPlaceholder': {
+          padding: '0',
+          margin: '0',
+          backgroundColor: 'transparent',
+          border: 'none',
+        },
+        'img.cm-widgetBuffer': {
+          display: 'inline-block',
+          width: '0',
+          height: '0',
+          maxWidth: '0',
+          maxHeight: '0',
+          overflow: 'hidden',
+          opacity: '0',
+          border: 'none',
+          padding: '0',
+          margin: '0',
+          verticalAlign: 'baseline',
+          pointerEvents: 'none',
+          userSelect: 'none',
         },
       }),
     ),

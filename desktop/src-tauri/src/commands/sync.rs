@@ -43,7 +43,35 @@ pub fn sync_now(db: State<'_, Db>, args: SyncArgs) -> AppResult<SyncResult> {
     let mut interface_count = 0usize;
     let mut env_count = 0usize;
 
-    let workspace_ids: Vec<i64> = workspaces.iter().map(|w| w.id).collect();
+
+    // Finish all network reads before replacing the offline cache.
+    let mut downloads = Vec::new();
+    for ws in &workspaces {
+        let projects = client.list_projects(ws.id)?;
+        project_count += projects.len();
+        let mut project_data = Vec::new();
+        for p in projects {
+            let tree = client.folder_tree(ws.id, p.id)?;
+            let interfaces = client.list_interfaces(ws.id, p.id)?;
+            let envs = client.list_environments(ws.id, p.id)?;
+            folder_count += count_folders(&tree);
+            interface_count += interfaces.len();
+            env_count += envs.len();
+
+            let mut apis = Vec::with_capacity(interfaces.len());
+            for item in interfaces {
+                let detail = client.interface_detail(ws.id, p.id, item.id)?;
+                apis.push((item, serde_json::to_string(&detail)?));
+            }
+            let mut environments = Vec::with_capacity(envs.len());
+            for env in envs {
+                let vars = client.list_variables(ws.id, p.id, env.id)?;
+                environments.push((env, vars));
+            }
+            project_data.push((p, tree, apis, environments));
+        }
+        downloads.push((ws, project_data));
+    }
 
     db.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
@@ -102,16 +130,10 @@ pub fn sync_now(db: State<'_, Db>, args: SyncArgs) -> AppResult<SyncResult> {
                 params![ws.id, server_id, ws.name, ws.owner_id, ws.role, synced_at],
             )?;
         }
-        tx.commit()?;
-        Ok(())
-    })?;
 
-    for ws in &workspaces {
-        let projects = client.list_projects(ws.id)?;
-        project_count += projects.len();
-
-        db.with_conn(|conn| {
-            for p in &projects {
+        let conn = &tx;
+        for (ws, projects) in downloads {
+            for (p, tree, interfaces, environments) in projects {
                 conn.execute(
                     "INSERT INTO projects(id, server_id, workspace_id, name, synced_at)
                      VALUES(?1, ?2, ?3, ?4, ?5)
@@ -121,23 +143,9 @@ pub fn sync_now(db: State<'_, Db>, args: SyncArgs) -> AppResult<SyncResult> {
                        synced_at = excluded.synced_at",
                     params![p.id, server_id, ws.id, p.name, synced_at],
                 )?;
-            }
-            Ok(())
-        })?;
-
-        for p in &projects {
-            let tree = client.folder_tree(ws.id, p.id)?;
-            let interfaces = client.list_interfaces(ws.id, p.id)?;
-            let envs = client.list_environments(ws.id, p.id)?;
-
-            folder_count += count_folders(&tree);
-            interface_count += interfaces.len();
-            env_count += envs.len();
-
-            db.with_conn(|conn| {
                 walk_folders(conn, server_id, ws.id, p.id, 0, &tree, &synced_at, &mut 0)?;
 
-                for (idx, item) in interfaces.iter().enumerate() {
+                for (idx, (item, payload)) in interfaces.iter().enumerate() {
                     conn.execute(
                         "INSERT INTO interfaces(
                            id, server_id, workspace_id, project_id, folder_id,
@@ -167,9 +175,16 @@ pub fn sync_now(db: State<'_, Db>, args: SyncArgs) -> AppResult<SyncResult> {
                             synced_at
                         ],
                     )?;
+                    conn.execute(
+                        "INSERT INTO interface_details(server_id, interface_id, payload_json, synced_at)
+                         VALUES(?1, ?2, ?3, ?4)
+                         ON CONFLICT(server_id, interface_id) DO UPDATE SET
+                           payload_json = excluded.payload_json, synced_at = excluded.synced_at",
+                        params![server_id, item.id, payload, synced_at],
+                    )?;
                 }
 
-                for env in &envs {
+                for (env, vars) in environments {
                     conn.execute(
                         "INSERT INTO environments(
                            id, server_id, workspace_id, project_id, name, remark, is_default, synced_at, is_local
@@ -192,7 +207,6 @@ pub fn sync_now(db: State<'_, Db>, args: SyncArgs) -> AppResult<SyncResult> {
                         ],
                     )?;
 
-                    let vars = client.list_variables(ws.id, p.id, env.id)?;
                     for v in vars {
                         conn.execute(
                             "INSERT INTO environment_variables(
@@ -208,12 +222,9 @@ pub fn sync_now(db: State<'_, Db>, args: SyncArgs) -> AppResult<SyncResult> {
                         )?;
                     }
                 }
-                Ok(())
-            })?;
+            }
         }
-    }
 
-    db.with_conn(|conn| {
         let scope = if args.workspace_id.is_some() {
             "workspace"
         } else {
@@ -230,10 +241,9 @@ pub fn sync_now(db: State<'_, Db>, args: SyncArgs) -> AppResult<SyncResult> {
              VALUES(?1, ?2, ?3, NULL, ?4, 'success', NULL)",
             params![server_id, scope, args.workspace_id, synced_at],
         )?;
+        tx.commit()?;
         Ok(())
     })?;
-
-    let _ = workspace_ids;
 
     Ok(SyncResult {
         workspaces: workspaces.len(),
@@ -625,11 +635,7 @@ fn upload_project_tree(
     let ordered = topological_folders(&folders);
 
     for (local_fid, parent_id, name) in ordered {
-        let remote_parent = if parent_id <= 0 {
-            0
-        } else {
-            *folder_map.get(&parent_id).unwrap_or(&parent_id)
-        };
+        let remote_parent = folder_map.get(&parent_id).copied().unwrap_or(parent_id.max(0));
 
         if local_fid > 0 {
             match client.update_folder(workspace_id, project_id, local_fid, &name) {
@@ -689,6 +695,8 @@ fn upload_project_tree(
     // Default folder for interfaces sitting at project root (folder_id = 0).
     let mut default_folder_id: Option<i64> = None;
 
+    // Older downloads only cached summaries until an API was opened.
+    // Never overwrite those remote APIs with empty request/response data.
     let interfaces: Vec<(i64, i64, String, String, String, i64, Option<String>)> =
         db.with_conn(|conn| {
             let mut stmt = conn.prepare(
@@ -697,6 +705,7 @@ fn upload_project_tree(
                  LEFT JOIN interface_details d
                    ON d.server_id = i.server_id AND d.interface_id = i.id
                  WHERE i.server_id = ?1 AND i.project_id = ?2
+                   AND (i.is_local = 1 OR d.payload_json IS NOT NULL)
                  ORDER BY i.sort_order, i.id",
             )?;
             let rows = stmt
@@ -749,10 +758,8 @@ fn upload_project_tree(
             remote_folder = default_folder_id.unwrap();
         }
 
-        let detail: Value = payload
-            .as_deref()
-            .and_then(|s| serde_json::from_str(s).ok())
-            .unwrap_or_else(|| json!({}));
+        let raw = payload.as_deref().ok_or_else(|| AppError::msg(format!("接口 {name} 缺少本地详情，请先手动同步下载")))?;
+        let detail: Value = serde_json::from_str(raw)?;
         let body = build_interface_payload(
             workspace_id,
             project_id,
@@ -856,7 +863,7 @@ fn topological_folders(folders: &[(i64, i64, String)]) -> Vec<(i64, i64, String)
     while !remaining.is_empty() {
         let mut ready: Vec<i64> = remaining
             .iter()
-            .filter(|(_, (pid, _))| *pid <= 0 || !ids.contains(pid) || done.contains(pid))
+            .filter(|(_, (pid, _))| *pid == 0 || !ids.contains(pid) || done.contains(pid))
             .map(|(id, _)| *id)
             .collect();
         if ready.is_empty() {
@@ -1359,4 +1366,10 @@ pub fn clear_local_cache(db: State<'_, Db>) -> AppResult<()> {
         }
         Ok(())
     })
+}
+
+#[test]
+fn upload_orders_local_parents_before_children() {
+    let folders = vec![(-2, -1, "child".into()), (-1, 0, "parent".into())];
+    assert_eq!(topological_folders(&folders)[0].0, -1);
 }

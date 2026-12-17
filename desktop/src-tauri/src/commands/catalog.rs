@@ -5,10 +5,9 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::State;
 
-use crate::commands::auth::{current_auth, current_server_id};
-use crate::db::{now_iso, get_setting, set_setting, Db};
+use crate::commands::auth::current_server_id;
+use crate::db::{get_setting, set_setting, Db};
 use crate::error::{AppError, AppResult};
-use crate::nest::NestClient;
 
 /// Case-insensitive natural (alphanumeric) comparison: `a2` < `a10`.
 pub(crate) fn natural_cmp(a: &str, b: &str) -> Ordering {
@@ -250,137 +249,32 @@ pub fn get_interface(
     workspace_id: i64,
     project_id: i64,
     interface_id: i64,
-    refresh: bool,
 ) -> AppResult<InterfaceRow> {
     let server_id = current_server_id(&db)?;
-
-    let local = db.with_conn(|conn| {
-        conn.query_row(
-            "SELECT id, workspace_id, project_id, folder_id, name, method, url FROM interfaces
-             WHERE server_id = ?1 AND id = ?2",
-            params![server_id, interface_id],
-            |r| {
-                Ok(InterfaceRow {
-                    id: r.get(0)?,
-                    workspace_id: r.get(1)?,
-                    project_id: r.get(2)?,
-                    folder_id: r.get(3)?,
-                    name: r.get(4)?,
-                    method: r.get(5)?,
-                    url: r.get(6)?,
-                    detail: None,
-                })
-            },
-        )
-        .map_err(AppError::from)
-    });
-
-    let mut row = match local {
-        Ok(r) => r,
-        Err(_) => InterfaceRow {
-            id: interface_id,
-            workspace_id,
-            project_id,
-            folder_id: 0,
-            name: String::new(),
-            method: "GET".into(),
-            url: String::new(),
-            detail: None,
-        },
-    };
-
-    let cached_detail = db.with_conn(|conn| {
-        let mut stmt = conn.prepare(
-            "SELECT payload_json FROM interface_details WHERE server_id = ?1 AND interface_id = ?2",
+    db.with_conn(|conn| {
+        let (mut row, payload) = conn.query_row(
+            "SELECT i.folder_id, i.name, i.method, i.url, d.payload_json
+             FROM interfaces i LEFT JOIN interface_details d
+               ON d.server_id = i.server_id AND d.interface_id = i.id
+             WHERE i.server_id = ?1 AND i.id = ?2 AND i.workspace_id = ?3 AND i.project_id = ?4",
+            params![server_id, interface_id, workspace_id, project_id],
+            |r| Ok((InterfaceRow {
+                id: interface_id,
+                workspace_id,
+                project_id,
+                folder_id: r.get(0)?,
+                name: r.get(1)?,
+                method: r.get(2)?,
+                url: r.get(3)?,
+                detail: None,
+            }, r.get::<_, Option<String>>(4)?)),
         )?;
-        let mut rows = stmt.query(params![server_id, interface_id])?;
-        if let Some(r) = rows.next()? {
-            let raw: String = r.get(0)?;
-            Ok(Some(serde_json::from_str::<Value>(&raw)?))
-        } else {
-            Ok(None)
-        }
-    })?;
-
-    if refresh || cached_detail.is_none() {
-        let is_local = db.with_conn(|conn| {
-            Ok(conn
-                .query_row(
-                    "SELECT IFNULL(is_local, 0) FROM interfaces WHERE server_id = ?1 AND id = ?2",
-                    params![server_id, interface_id],
-                    |r| r.get::<_, i64>(0),
-                )
-                .unwrap_or(0)
-                == 1)
-        })?;
-
-        if !is_local {
-            if let Ok((base_url, token)) = current_auth(&db) {
-                let client = NestClient::new(&base_url, Some(token))?;
-                let detail = client.interface_detail(workspace_id, project_id, interface_id)?;
-                let synced_at = now_iso();
-                let payload = serde_json::to_string(&detail)?;
-
-                if let Some(name) = detail.get("name").and_then(|v| v.as_str()) {
-                    row.name = name.to_string();
-                }
-                if let Some(method) = detail.get("method").and_then(|v| v.as_str()) {
-                    row.method = method.to_string();
-                }
-                if let Some(url) = detail.get("url").and_then(|v| v.as_str()) {
-                    row.url = url.to_string();
-                }
-                if let Some(fid) = detail.get("folder_id").and_then(|v| v.as_i64()) {
-                    row.folder_id = fid;
-                }
-
-                db.with_conn(|conn| {
-                    conn.execute(
-                        "INSERT INTO interfaces(
-                           id, server_id, workspace_id, project_id, folder_id, name, method, url, status, sort_order, synced_at, is_local
-                         ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,NULL,0,?9,0)
-                         ON CONFLICT(server_id, id) DO UPDATE SET
-                           name = excluded.name,
-                           method = excluded.method,
-                           url = excluded.url,
-                           folder_id = excluded.folder_id,
-                           synced_at = excluded.synced_at",
-                        params![
-                            interface_id,
-                            server_id,
-                            workspace_id,
-                            project_id,
-                            row.folder_id,
-                            row.name,
-                            row.method,
-                            row.url,
-                            synced_at
-                        ],
-                    )?;
-                    conn.execute(
-                        "INSERT INTO interface_details(server_id, interface_id, payload_json, synced_at)
-                         VALUES(?1,?2,?3,?4)
-                         ON CONFLICT(server_id, interface_id) DO UPDATE SET
-                           payload_json = excluded.payload_json,
-                           synced_at = excluded.synced_at",
-                        params![server_id, interface_id, payload, synced_at],
-                    )?;
-                    Ok(())
-                })?;
-                row.detail = Some(detail);
-                return Ok(row);
-            }
-        }
-    }
-
-    row.detail = cached_detail;
-    if let Some(detail) = row.detail.as_mut() {
-        db.with_conn(|conn| {
-            crate::grpc::store::attach_grpc_rpcs(conn, server_id, interface_id, detail);
-            Ok(())
-        })?;
-    }
-    Ok(row)
+        let raw = payload.ok_or_else(|| AppError::msg("缺少本地接口详情，请先手动同步下载"))?;
+        let mut detail = serde_json::from_str(&raw)?;
+        crate::grpc::store::attach_grpc_rpcs(conn, server_id, interface_id, &mut detail);
+        row.detail = Some(detail);
+        Ok(row)
+    })
 }
 
 #[tauri::command]

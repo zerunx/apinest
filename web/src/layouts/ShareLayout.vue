@@ -2,13 +2,8 @@
   <div class="share-layout">
     <div class="share-layout__top">
       <div class="share-layout__brand">
-        <div class="share-layout__mark">
-          <img class="share-layout__logo app-logo" src="/nest.png" alt="" />
-        </div>
-        <div>
-          <h1 class="share-layout__name">ApiNest</h1>
-          <p class="share-layout__slogan">设计 · 调试 · 协作 · 交付</p>
-        </div>
+        <h1 class="share-layout__name">ApiNest</h1>
+        <p class="share-layout__slogan">{{ t('auth.slogan') }}</p>
       </div>
 
       <div v-if="sharePageTitle" class="share-layout__title-box">
@@ -16,17 +11,20 @@
         <p v-if="sharePageSubtitle" class="share-layout__share-name">{{ sharePageSubtitle }}</p>
       </div>
 
-      <button
-        type="button"
-        class="share-layout__theme"
-        :title="theme === 'dark' ? t('topbar.themeDark') : t('topbar.themeLight')"
-        @click="toggleTheme"
-      >
-        <el-icon :size="18">
-          <Sunny v-if="theme === 'dark'" />
-          <Moon v-else />
-        </el-icon>
-      </button>
+      <div class="share-layout__actions">
+        <img class="share-layout__logo app-logo" src="/nest.png" alt="" />
+        <button
+          type="button"
+          class="share-layout__theme"
+          :title="theme === 'dark' ? t('topbar.themeDark') : t('topbar.themeLight')"
+          @click="toggleTheme"
+        >
+          <el-icon :size="18">
+            <Sunny v-if="theme === 'dark'" />
+            <Moon v-else />
+          </el-icon>
+        </button>
+      </div>
     </div>
     <div class="share-layout__content">
       <router-view />
@@ -68,29 +66,24 @@ const { sharePageTitle, sharePageSubtitle } = useSharePageMeta()
 }
 
 .share-layout__brand {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-shrink: 0;
   justify-self: start;
 }
 
-.share-layout__mark {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card);
+.share-layout__actions {
+  grid-column: 3;
+  justify-self: end;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 4px 6px 6px;
+  gap: 16px;
 }
 
 .share-layout__logo {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+  width: 32px;
+  height: 32px;
+}
+
+:global(html[data-theme='dark'] .share-layout__logo) {
+  filter: brightness(0) invert(1);
 }
 
 .share-layout__name {
@@ -104,7 +97,8 @@ const { sharePageTitle, sharePageSubtitle } = useSharePageMeta()
   margin: 2px 0 0;
   color: var(--color-text-secondary);
   font-size: 12px;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .share-layout__title-box {
@@ -192,7 +186,7 @@ const { sharePageTitle, sharePageSubtitle } = useSharePageMeta()
     grid-area: brand;
   }
 
-  .share-layout__theme {
+  .share-layout__actions {
     grid-area: theme;
   }
 
@@ -202,8 +196,18 @@ const { sharePageTitle, sharePageSubtitle } = useSharePageMeta()
     width: 100%;
   }
 
+  .share-layout__top {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+
+  .share-layout__actions {
+    gap: 8px;
+  }
+
   .share-layout__slogan {
-    display: none;
+    font-size: clamp(10px, 3vw, 12px);
+    letter-spacing: normal;
   }
 }
 </style>

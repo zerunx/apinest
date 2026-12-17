@@ -354,52 +354,6 @@ impl NestClient {
             "/api/v1/variables?workspace_id={workspace_id}&project_id={project_id}&environment_id={environment_id}"
         ))
     }
-
-    pub fn export_apinest(
-        &self,
-        workspace_id: i64,
-        project_id: i64,
-        folder_id: Option<i64>,
-    ) -> AppResult<Value> {
-        let mut path = format!(
-            "/api/v1/import/export?workspace_id={workspace_id}&project_id={project_id}"
-        );
-        if let Some(folder_id) = folder_id.filter(|id| *id > 0) {
-            path.push_str(&format!("&folder_id={folder_id}"));
-        }
-        self.get_data(&path)
-    }
-
-    pub fn import_apinest(
-        &self,
-        workspace_id: i64,
-        project_id: i64,
-        source: &str,
-        document: &Value,
-    ) -> AppResult<ImportApiResult> {
-        #[derive(Serialize)]
-        struct Payload<'a> {
-            workspace_id: i64,
-            project_id: i64,
-            source: &'a str,
-            document: &'a Value,
-        }
-        self.post_data(
-            "/api/v1/import/import",
-            &Payload {
-                workspace_id,
-                project_id,
-                source,
-                document,
-            },
-        )
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ImportApiResult {
-    pub folders: i64,
-    pub apis: i64,
 }
 
 pub fn parse_folder_id(key: &str) -> Option<i64> {

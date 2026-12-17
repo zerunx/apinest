@@ -51,9 +51,13 @@ export function stripJsonComments(text: string, preserveLength = false): string 
 }
 
 export type JsonToken = {
-  kind: 'string' | 'number' | 'literal' | 'punct'
+  kind: 'string' | 'number' | 'literal' | 'punct' | 'comment'
   text: string
   start: number
+  /** Comment shares a line with the previous token. */
+  sameLine?: boolean
+  /** `//` comment, which consumes the rest of the line. */
+  lineComment?: boolean
 }
 
 function skipWs(text: string, index: number) {
@@ -88,9 +92,15 @@ export function removeTrailingCommas(text: string): string {
 export function tokenizeJson(text: string): JsonToken[] {
   const tokens: JsonToken[] = []
   let i = 0
+  let sawNewline = true
 
   while (i < text.length) {
     const char = text[i]
+    if (char === '\n' || char === '\r') {
+      sawNewline = true
+      i += 1
+      continue
+    }
     if (/\s/.test(char)) {
       i += 1
       continue
@@ -100,6 +110,39 @@ export function tokenizeJson(text: string): JsonToken[] {
       const end = readJsonStringEnd(text, i)
       tokens.push({ kind: 'string', text: text.slice(i, end), start: i })
       i = end
+      sawNewline = false
+      continue
+    }
+
+    if (char === '/' && text[i + 1] === '/') {
+      let end = i + 2
+      while (end < text.length && text[end] !== '\n' && text[end] !== '\r') end += 1
+      tokens.push({
+        kind: 'comment',
+        text: text.slice(i, end).trimEnd(),
+        start: i,
+        sameLine: !sawNewline,
+        lineComment: true,
+      })
+      i = end
+      sawNewline = false
+      continue
+    }
+
+    if (char === '/' && text[i + 1] === '*') {
+      let end = i + 2
+      while (end + 1 < text.length && !(text[end] === '*' && text[end + 1] === '/')) end += 1
+      if (end + 1 < text.length) end += 2
+      else end = text.length
+      tokens.push({
+        kind: 'comment',
+        text: text.slice(i, end),
+        start: i,
+        sameLine: !sawNewline,
+        lineComment: false,
+      })
+      i = end
+      sawNewline = false
       continue
     }
 
@@ -108,6 +151,7 @@ export function tokenizeJson(text: string): JsonToken[] {
       if (match) {
         tokens.push({ kind: 'number', text: match[0], start: i })
         i += match[0].length
+        sawNewline = false
         continue
       }
     }
@@ -115,22 +159,26 @@ export function tokenizeJson(text: string): JsonToken[] {
     if (text.startsWith('true', i)) {
       tokens.push({ kind: 'literal', text: 'true', start: i })
       i += 4
+      sawNewline = false
       continue
     }
     if (text.startsWith('false', i)) {
       tokens.push({ kind: 'literal', text: 'false', start: i })
       i += 5
+      sawNewline = false
       continue
     }
     if (text.startsWith('null', i)) {
       tokens.push({ kind: 'literal', text: 'null', start: i })
       i += 4
+      sawNewline = false
       continue
     }
 
     if ('{}[],:'.includes(char)) {
       tokens.push({ kind: 'punct', text: char, start: i })
       i += 1
+      sawNewline = false
       continue
     }
 
@@ -148,9 +196,16 @@ function decodeJsonString(token: string): string {
   }
 }
 
+function nextStructuralToken(tokens: JsonToken[], index: number) {
+  for (let i = index + 1; i < tokens.length; i += 1) {
+    if (tokens[i].kind !== 'comment') return tokens[i]
+  }
+  return undefined
+}
+
 function isKeyToken(tokens: JsonToken[], index: number) {
   const token = tokens[index]
-  const next = tokens[index + 1]
+  const next = nextStructuralToken(tokens, index)
   return token?.kind === 'string' && next?.kind === 'punct' && next.text === ':'
 }
 
@@ -182,79 +237,171 @@ export function findDuplicateKeyStarts(text: string): Set<number> {
 
 export const JSON_INDENT_UNIT = '    '
 
-function indentLine(level: number) {
-  return `\n${JSON_INDENT_UNIT.repeat(level)}`
+type FormatNode = {
+  token: JsonToken
+  leading: JsonToken[]
+  trailing: JsonToken[]
+}
+
+function groupFormatNodes(tokens: JsonToken[]): { nodes: FormatNode[]; epilogue: JsonToken[] } {
+  const nodes: FormatNode[] = []
+  let leading: JsonToken[] = []
+  for (const token of tokens) {
+    if (token.kind === 'comment') {
+      if (token.sameLine && nodes.length) nodes[nodes.length - 1].trailing.push(token)
+      else leading.push(token)
+      continue
+    }
+    nodes.push({ token, leading, trailing: [] })
+    leading = []
+  }
+  return { nodes, epilogue: leading }
+}
+
+/** Drop commas that only sit before `}` or `]`, and keep the comments around them. */
+function dropTrailingCommaNodes(nodes: FormatNode[]): FormatNode[] {
+  const out: FormatNode[] = []
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i]
+    const next = nodes[i + 1]
+    if (
+      node.token.kind === 'punct' &&
+      node.token.text === ',' &&
+      next?.token.kind === 'punct' &&
+      (next.token.text === '}' || next.token.text === ']')
+    ) {
+      const prev = out[out.length - 1]
+      if (prev) prev.trailing.push(...node.trailing)
+      next.leading.unshift(...node.leading)
+      continue
+    }
+    out.push(node)
+  }
+  return out
 }
 
 export function formatJsonLenient(text: string): string | null {
   const trimmed = text.trim()
   if (!trimmed) return null
 
-  const normalized = removeTrailingCommas(stripJsonComments(trimmed))
-  const tokens = tokenizeJson(normalized)
-  if (!tokens.length) return null
+  const tokens = tokenizeJson(trimmed)
+  if (!tokens.some((token) => token.kind !== 'comment')) return null
 
+  const grouped = groupFormatNodes(tokens)
+  const nodes = dropTrailingCommaNodes(grouped.nodes)
   let out = ''
   let indent = 0
+  let atLineStart = true
 
-  for (let i = 0; i < tokens.length; i += 1) {
-    const token = tokens[i]
-    const next = tokens[i + 1]
+  function newline() {
+    out += `\n${JSON_INDENT_UNIT.repeat(indent)}`
+    atLineStart = true
+  }
 
-    if (token.kind === 'punct' && token.text === '{') {
-      out += '{'
-      if (next?.kind === 'punct' && next.text === '}') continue
-      indent += 1
-      out += indentLine(indent)
-      continue
+  function write(chunk: string) {
+    if (!chunk) return
+    out += chunk
+    atLineStart = false
+  }
+
+  function writeLeading(comments: JsonToken[]) {
+    for (const comment of comments) {
+      if (!atLineStart) newline()
+      write(comment.text)
+      newline()
     }
+  }
 
-    if (token.kind === 'punct' && token.text === '[') {
-      out += '['
-      if (next?.kind === 'punct' && next.text === ']') continue
-      indent += 1
-      out += indentLine(indent)
-      continue
+  /** Returns true when a line comment already moved to the next line. */
+  function writeTrailing(comments: JsonToken[]) {
+    let endedLine = false
+    for (const comment of comments) {
+      write(`${endedLine ? '' : ' '}${comment.text}`)
+      if (comment.lineComment) {
+        newline()
+        endedLine = true
+      }
     }
+    return endedLine
+  }
 
-    if (token.kind === 'punct' && token.text === '}') {
-      const prev = tokens[i - 1]
-      // Keep empty objects as {} on one line.
-      if (prev?.kind === 'punct' && prev.text === '{') {
-        out += '}'
+  function retargetLineIndent() {
+    const current = JSON_INDENT_UNIT.repeat(indent + 1)
+    const wanted = JSON_INDENT_UNIT.repeat(indent)
+    if (out.endsWith(`\n${current}`)) out = `${out.slice(0, -(current.length))}${wanted}`
+  }
+
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i]
+    const token = node.token
+    const next = nodes[i + 1]
+
+    if (token.kind === 'punct' && (token.text === '{' || token.text === '[')) {
+      const close = token.text === '{' ? '}' : ']'
+      const empty =
+        next?.token.kind === 'punct' &&
+        next.token.text === close &&
+        next.leading.length === 0 &&
+        node.trailing.every((comment) => !comment.lineComment)
+      writeLeading(node.leading)
+      if (empty) {
+        write(token.text)
+        const ended = writeTrailing(node.trailing)
+        if (node.trailing.length && !ended) write(' ')
+        write(close)
+        writeTrailing(next.trailing)
+        i += 1
         continue
       }
-      indent = Math.max(0, indent - 1)
-      out += indentLine(indent)
-      out += '}'
+      write(token.text)
+      indent += 1
+      const ended = writeTrailing(node.trailing)
+      if (!ended) newline()
       continue
     }
 
-    if (token.kind === 'punct' && token.text === ']') {
-      const prev = tokens[i - 1]
-      // Keep empty arrays as [] on one line (e.g. "agent_id": []).
-      if (prev?.kind === 'punct' && prev.text === '[') {
-        out += ']'
-        continue
-      }
+    if (token.kind === 'punct' && (token.text === '}' || token.text === ']')) {
+      writeLeading(node.leading)
       indent = Math.max(0, indent - 1)
-      out += indentLine(indent)
-      out += ']'
+      if (atLineStart) retargetLineIndent()
+      else newline()
+      write(token.text)
+      writeTrailing(node.trailing)
       continue
     }
 
     if (token.kind === 'punct' && token.text === ',') {
-      out += ','
-      out += indentLine(indent)
+      writeLeading(node.leading)
+      write(',')
+      const ended = writeTrailing(node.trailing)
+      if (!ended) newline()
       continue
     }
 
     if (token.kind === 'punct' && token.text === ':') {
-      out += ': '
+      writeLeading(node.leading)
+      write(':')
+      const ended = writeTrailing(node.trailing)
+      if (!ended) write(' ')
       continue
     }
 
-    out += token.text
+    writeLeading(node.leading)
+    write(token.text)
+    const nextIsComma = next?.token.kind === 'punct' && next.token.text === ','
+    const lineTrail = node.trailing.filter((comment) => comment.lineComment)
+    if (nextIsComma && lineTrail.length && next.leading.length === 0) {
+      writeTrailing(node.trailing.filter((comment) => !comment.lineComment))
+      next.trailing.unshift(...lineTrail)
+      continue
+    }
+    writeTrailing(node.trailing)
+  }
+
+  for (const comment of grouped.epilogue) {
+    if (!atLineStart) newline()
+    write(comment.text)
+    newline()
   }
 
   return out.endsWith('\n') ? out : `${out}\n`
@@ -276,7 +423,7 @@ export function findJsonTokenRangeAt(
   const tokens = tokenizeJson(text)
 
   for (const token of tokens) {
-    if (token.kind === 'punct') continue
+    if (token.kind === 'punct' || token.kind === 'comment') continue
     const end = token.start + token.text.length
     if (caret < token.start || caret > end) continue
 

@@ -69,6 +69,7 @@ export type SendResponse = {
   body: string
   duration_ms: number
   history_id: number
+  socketBytes?: number
   error?: boolean
 }
 

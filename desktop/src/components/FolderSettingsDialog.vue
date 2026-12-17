@@ -165,11 +165,12 @@
                     @change="toggleHeader(idx, ($event.target as HTMLInputElement).checked)"
                   />
                 </label>
-                <input
-                  class="param-table__cell"
-                  :value="h.key"
+                <ComboInput
+                  class="param-table__combo"
+                  :model-value="h.key"
+                  :options="HEADER_KEY_SUGGESTIONS"
                   :placeholder="t('common.key')"
-                  @input="patchHeader(idx, 'key', ($event.target as HTMLInputElement).value)"
+                  @update:model-value="patchHeader(idx, 'key', $event)"
                 />
                 <div class="param-table__value">
                   <div class="param-table__value-shell">
@@ -238,6 +239,8 @@ import { useI18n } from '../i18n'
 import { useToast } from '../composables/useToast'
 import { useOverlayDismiss } from '../composables/useOverlayDismiss'
 import AuthPane from './AuthPane.vue'
+import ComboInput from './ComboInput.vue'
+import { HEADER_KEY_SUGGESTIONS } from '../utils/header-keys'
 import {
   authConfigFromPersisted,
   authConfigToPersisted,
@@ -832,6 +835,44 @@ async function onSave() {
 .param-table__check input:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--color-primary) 40%, transparent);
   outline-offset: 1px;
+}
+
+.param-table__combo {
+  min-width: 0;
+  height: 34px;
+  margin: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  overflow: hidden;
+  box-sizing: border-box;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.param-table__row:not(.param-table__row--head):hover .param-table__combo {
+  background: var(--color-workspace-inset);
+}
+
+.param-table__combo:focus-within {
+  background: var(--color-workspace-inset);
+  border-color: var(--color-primary);
+}
+
+.param-table__combo :deep(.combo-input),
+.param-table__combo :deep(.combo-input__field) {
+  height: 100%;
+  min-height: 0;
+  border-radius: 4px;
+}
+
+.param-table__combo :deep(.combo-input__field) {
+  padding: 0 28px 0 10px;
+  background: transparent;
+}
+
+.param-table__combo :deep(.combo-input__field:focus) {
+  background: transparent;
 }
 
 .param-table__cell {

@@ -29,17 +29,15 @@
             class="interface-url-bar__url-wrap"
             :class="{ 'interface-url-bar__url-wrap--locked': urlLocked }"
           >
-            <div
-              ref="urlHighlightRef"
-              class="interface-url-bar__url-highlight"
-              aria-hidden="true"
-              v-html="highlightedUrlHtml"
-            />
+            <div ref="urlHighlightRef" class="interface-url-bar__url-highlight">
+              <div ref="urlSelLayerRef" class="interface-url-bar__url-sel-layer" />
+              <div class="interface-url-bar__url-text" aria-hidden="true" v-html="highlightedUrlHtml" />
+            </div>
             <input
               ref="urlInputRef"
               v-model="displayUrl"
               class="interface-url-bar__url native-input"
-              placeholder=""
+              :placeholder="isSocket ? '127.0.0.1:9000' : ''"
               spellcheck="false"
               :readonly="urlLocked"
               :tabindex="urlLocked ? -1 : 0"
@@ -47,9 +45,16 @@
               @paste="onUrlPaste"
               @input="onUrlInput"
               @keydown="onUrlKeydown"
+              @mousedown="onUrlMouseDown"
+              @mouseup="onUrlMouseUp"
+              @select="scheduleUrlCaret"
+              @focus="onUrlFocus"
+              @blur="onUrlBlur"
+              @dblclick="onUrlDblClick"
               @mousemove="onUrlInputMouseMove"
               @mouseleave="onUrlInputMouseLeave"
             />
+            <div ref="urlCaretRef" class="interface-url-bar__url-caret" />
             <Teleport to="body">
               <div
                 v-if="urlVarTip"
@@ -381,7 +386,7 @@
               <ComboInput
                 v-model="row.name"
                 class="param-table__combo"
-                :options="headerKeySuggestions"
+                :options="HEADER_KEY_SUGGESTIONS"
                 :placeholder="t('common.key')"
                 @input="onHeaderChange(idx)"
               />
@@ -419,7 +424,25 @@
 
           <div v-else-if="requestTab === 'body'" class="body-pane">
             <div class="body-format-row">
-              <div class="body-format-switch">
+              <template v-if="isSocket">
+                <div class="body-format-switch">
+                  <button
+                    v-for="mode in ['UTF-8', 'HEX']" :key="mode" type="button"
+                    class="body-format-switch__btn"
+                    :class="{ 'body-format-switch__btn--active': socketHex === (mode === 'HEX') }"
+                    @click="socketHex = mode === 'HEX'"
+                  >{{ mode }}</button>
+                </div>
+                <div class="body-format-switch" :title="t(protocol === 'TCP' ? 'socket.tcp' : 'socket.udp')">
+                  <button
+                    v-for="wait in [true, false]" :key="String(wait)" type="button"
+                    class="body-format-switch__btn"
+                    :class="{ 'body-format-switch__btn--active': socketWait === wait }"
+                    @click="socketWait = wait"
+                  >{{ t(wait ? 'socket.wait' : 'socket.sendOnly') }}</button>
+                </div>
+              </template>
+              <div v-else class="body-format-switch">
                 <button
                   v-for="fmt in bodyFormats"
                   :key="fmt.value"
@@ -432,7 +455,7 @@
                 </button>
               </div>
               <button
-                v-if="bodyFormat === 'raw'"
+                v-if="bodyFormat === 'raw' && !isSocket"
                 type="button"
                 class="body-format-action"
                 @click="formatBodyRaw"
@@ -585,7 +608,8 @@
               v-else-if="bodyFormat === 'raw'"
               ref="rawBodyEditorRef"
               v-model="bodyRaw"
-              :placeholder="t('create.bodyPlaceholder')"
+              :content-type="isSocket ? 'Text' : 'JSON'"
+              :placeholder="isSocket ? (socketHex ? '48 65 6C 6C 6F' : t('socket.text')) : t('create.bodyPlaceholder')"
             />
           </div>
 
@@ -636,6 +660,7 @@
               </span>
             </button>
             <button
+              v-if="!isSocket"
               type="button"
               class="interface-response-tabs__tab"
               :class="{ 'interface-response-tabs__tab--active': responseTab === 'headers' }"
@@ -833,6 +858,7 @@ import {
 } from '../utils/dictionary-match'
 import { looksLikeCurl, parseCurl, type ParsedCurl } from '../utils/parse-curl'
 import { buildAutoHeaders, isAutoHeaderEnabled, sendableAutoHeaders } from '../utils/auto-headers'
+import { HEADER_KEY_SUGGESTIONS } from '../utils/header-keys'
 import {
   appendQueryToUrl,
   applyAuth,
@@ -844,7 +870,7 @@ import {
   substituteAuthConfig,
   type AuthConfig,
 } from '../utils/auth'
-import { applyEnvVars } from '../utils/env-vars'
+import { applyEnvVars, findEnvVarSpans } from '../utils/env-vars'
 import {
   compactGrpcMetadata,
   fillGrpcMessageSamples,
@@ -922,6 +948,10 @@ const folderOptions = computed(() => [
 const envVarKeys = ref<Set<string>>(new Set())
 const envVarMap = ref<Record<string, string>>({})
 const urlHighlightRef = ref<HTMLElement | null>(null)
+const urlSelLayerRef = ref<HTMLElement | null>(null)
+const urlCaretRef = ref<HTMLElement | null>(null)
+let urlSelectAnchor: number | null = null
+let urlWidthCache: { text: string; font: string; widths: number[] } | null = null
 const urlInputRef = ref<HTMLInputElement | null>(null)
 const urlUndo = createTextUndo()
 let applyingUrlUndo = false
@@ -947,8 +977,6 @@ let urlVarTipShowTimer: ReturnType<typeof setTimeout> | null = null
 const URL_VAR_TIP_SHOW_DELAY_MS = 420
 const URL_VAR_TIP_HIDE_DELAY_MS = 200
 
-const ENV_VAR_RE = /\{\{\s*([^{}]+?)\s*\}\}/g
-
 type UrlVarRange = { start: number; end: number; key: string; ok: boolean }
 
 type UrlVarHitBox = UrlVarRange & { left: number; right: number; bottom: number }
@@ -962,19 +990,12 @@ let urlVarHoverKey: string | null = null
 let urlVarTipPinned = false
 
 function findUrlVarRanges(text: string): UrlVarRange[] {
-  const ranges: UrlVarRange[] = []
-  ENV_VAR_RE.lastIndex = 0
-  let match: RegExpExecArray | null
-  while ((match = ENV_VAR_RE.exec(text))) {
-    const key = match[1].trim()
-    ranges.push({
-      start: match.index,
-      end: match.index + match[0].length,
-      key,
-      ok: envVarKeys.value.has(key),
-    })
-  }
-  return ranges
+  return findEnvVarSpans(text).map((span) => ({
+    start: span.start,
+    end: span.end,
+    key: span.key,
+    ok: envVarKeys.value.has(span.key),
+  }))
 }
 
 function urlInputTextCtx(input: HTMLInputElement): CanvasRenderingContext2D {
@@ -995,6 +1016,306 @@ function urlInputTextWidth(input: HTMLInputElement, text: string): number {
   return urlInputTextCtx(input).measureText(text).width
 }
 
+let urlBarMetrics: { gap: number; outset: number; pad: number } | null = null
+
+function readUrlBarMetrics(refresh = false) {
+  const el = urlHighlightRef.value
+  if (!refresh && urlBarMetrics) return urlBarMetrics
+  if (!el) return { gap: 6, outset: 3, pad: 10 }
+  const style = getComputedStyle(el)
+  const gap = parseFloat(style.getPropertyValue('--url-var-gap'))
+  const outset = parseFloat(style.getPropertyValue('--url-var-outset'))
+  const pad = parseFloat(style.paddingLeft)
+  urlBarMetrics = {
+    gap: Number.isFinite(gap) ? gap : 6,
+    outset: Number.isFinite(outset) ? outset : 3,
+    pad: Number.isFinite(pad) ? pad : 0,
+  }
+  return urlBarMetrics
+}
+
+/** Same gap as `.url-var { margin }` — space outside the frame, not inside it. */
+function urlVarGapPx(): number {
+  return readUrlBarMetrics().gap
+}
+
+/** How far the chip frame sits outside the glyphs. Matches `--url-var-outset`. */
+function urlVarOutsetPx(): number {
+  return readUrlBarMetrics().outset
+}
+
+function urlPrefixWidths(input: HTMLInputElement, text: string): number[] {
+  const font = urlInputMeasureFont
+  if (
+    urlWidthCache &&
+    urlWidthCache.text === text &&
+    urlWidthCache.font === font &&
+    urlWidthCache.widths.length === text.length + 1
+  ) {
+    return urlWidthCache.widths
+  }
+  const ctx = urlInputTextCtx(input)
+  const widths = new Array<number>(text.length + 1)
+  widths[0] = 0
+  for (let i = 1; i <= text.length; i += 1) {
+    widths[i] = ctx.measureText(text.slice(0, i)).width
+  }
+  urlWidthCache = { text, font: urlInputMeasureFont, widths }
+  return widths
+}
+
+/** Left edge of the glyph at `index`, after the gap outside each {{var}} block. */
+function urlHighlightX(input: HTMLInputElement, text: string, index: number, gap: number): number {
+  let x = urlPrefixWidths(input, text)[index] ?? 0
+  for (const range of findUrlVarRanges(text)) {
+    if (index >= range.start) x += gap
+    if (index >= range.end) x += gap
+  }
+  return x
+}
+
+/**
+ * One highlight for a continuous range. The margin beside {{URL}} stays inside
+ * the bar when the selection crosses it, so the path is not left in a hole.
+ * A selection that starts or ends on the chip stops inside the frame border.
+ */
+function urlSelectionBoxes(
+  input: HTMLInputElement,
+  text: string,
+  start: number,
+  end: number,
+  gap: number,
+  pad: number,
+): { left: number; width: number }[] {
+  if (end <= start) return []
+  const outset = urlVarOutsetPx()
+  const border = 1
+  let left = pad + urlHighlightX(input, text, start, gap)
+  let right = pad + urlHighlightX(input, text, end, gap)
+  for (const range of findUrlVarRanges(text)) {
+    if (start === range.start) left -= outset - border
+    if (end === range.end) right += outset - border - gap
+    else if (end === range.start) right -= gap
+  }
+  if (right <= left) return []
+  return [{ left, width: right - left }]
+}
+
+/** Caret index under the pointer, using the spaced highlight rather than the raw string. */
+function urlCaretIndexAt(input: HTMLInputElement, clientX: number): number {
+  const text = input.value
+  if (!text) return 0
+  const style = getComputedStyle(input)
+  const padL = parseFloat(style.paddingLeft) || 0
+  const x = clientX - input.getBoundingClientRect().left - padL + input.scrollLeft
+  if (x <= 0) return 0
+  const gap = urlVarGapPx()
+  urlPrefixWidths(input, text)
+  let lo = 0
+  let hi = text.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (urlHighlightX(input, text, mid, gap) < x) lo = mid + 1
+    else hi = mid
+  }
+  if (lo > 0) {
+    const prev = urlHighlightX(input, text, lo - 1, gap)
+    const here = urlHighlightX(input, text, lo, gap)
+    if (x - prev < here - x) return lo - 1
+  }
+  return lo
+}
+
+let urlCaretBlinkName = 'url-caret-blink'
+
+function paintUrlCaret(left: number, visible: boolean) {
+  const caret = urlCaretRef.value
+  if (!caret) return
+  if (!visible) {
+    caret.style.display = 'none'
+    return
+  }
+  const next = `${left}px`
+  const moved = caret.style.display !== 'block' || caret.style.left !== next
+  caret.style.display = 'block'
+  caret.style.left = next
+  // Restart the blink on each move so the bar stays solid while it travels.
+  if (moved) {
+    urlCaretBlinkName = urlCaretBlinkName === 'url-caret-blink' ? 'url-caret-blink-2' : 'url-caret-blink'
+    caret.style.animationName = urlCaretBlinkName
+  }
+}
+
+function paintUrlSelection(boxes: { left: number; width: number }[]) {
+  const layer = urlSelLayerRef.value
+  if (!layer) return
+  while (layer.childElementCount > boxes.length) layer.lastElementChild?.remove()
+  while (layer.childElementCount < boxes.length) {
+    const block = document.createElement('div')
+    block.className = 'interface-url-bar__url-sel'
+    layer.appendChild(block)
+  }
+  for (let i = 0; i < boxes.length; i += 1) {
+    const el = layer.children[i] as HTMLElement
+    el.style.left = `${boxes[i].left}px`
+    el.style.width = `${boxes[i].width}px`
+  }
+}
+
+let urlCaretFrame = 0
+
+/** Arrow-key repeat moves the caret many times before keyup. Paint on the next frame. */
+function scheduleUrlCaret() {
+  if (urlCaretFrame) return
+  urlCaretFrame = requestAnimationFrame(() => {
+    urlCaretFrame = 0
+    syncUrlCaret()
+  })
+}
+
+function onUrlSelectionChange() {
+  const input = urlInputRef.value
+  if (!input || document.activeElement !== input) return
+  scheduleUrlCaret()
+}
+
+function onUrlFocus() {
+  readUrlBarMetrics(true)
+  syncUrlCaret()
+}
+
+function onUrlBlur() {
+  const input = urlInputRef.value
+  if (input && input.selectionStart !== input.selectionEnd) {
+    const caret = input.selectionEnd ?? input.selectionStart ?? 0
+    input.setSelectionRange(caret, caret)
+  }
+  syncUrlCaret()
+}
+
+function syncUrlCaret() {
+  const input = urlInputRef.value
+  const highlight = urlHighlightRef.value
+  if (!input || !highlight) {
+    paintUrlCaret(0, false)
+    paintUrlSelection([])
+    return
+  }
+  const text = input.value
+  const { gap, pad: padL } = readUrlBarMetrics()
+  const start = input.selectionStart ?? 0
+  const end = input.selectionEnd ?? start
+  const focused = document.activeElement === input
+  if (focused && start !== end) {
+    paintUrlCaret(0, false)
+    paintUrlSelection(urlSelectionBoxes(input, text, start, end, gap, padL))
+    return
+  }
+  paintUrlSelection([])
+  paintUrlCaret(padL + urlHighlightX(input, text, start, gap), focused)
+}
+
+function stopUrlDragListeners() {
+  window.removeEventListener('mousemove', onUrlWindowDragMove)
+  window.removeEventListener('mouseup', onUrlWindowDragEnd)
+}
+
+function onUrlWindowDragMove(event: MouseEvent) {
+  const el = urlInputRef.value
+  if (!el || urlSelectAnchor == null) return
+  if (event.buttons !== 1) {
+    onUrlWindowDragEnd(event)
+    return
+  }
+  const index = urlCaretIndexAt(el, event.clientX)
+  const start = Math.min(urlSelectAnchor, index)
+  const end = Math.max(urlSelectAnchor, index)
+  if (el.selectionStart !== start || el.selectionEnd !== end) {
+    el.setSelectionRange(start, end)
+  }
+}
+
+function onUrlWindowDragEnd(event: MouseEvent) {
+  stopUrlDragListeners()
+  const el = urlInputRef.value
+  const anchor = urlSelectAnchor
+  urlSelectAnchor = null
+  if (!el || anchor == null || event.button !== 0) {
+    syncUrlCaret()
+    return
+  }
+  const index = urlCaretIndexAt(el, event.clientX)
+  el.setSelectionRange(Math.min(anchor, index), Math.max(anchor, index))
+  syncUrlCaret()
+}
+
+function onUrlMouseDown(event: MouseEvent) {
+  const el = urlInputRef.value
+  if (!el || event.button !== 0 || event.detail > 1) return
+  el.focus()
+  urlSelectAnchor = urlCaretIndexAt(el, event.clientX)
+  el.setSelectionRange(urlSelectAnchor, urlSelectAnchor)
+  // Own the drag, including moves that leave the field, so a fast drag still
+  // reaches the characters under the pointer.
+  stopUrlDragListeners()
+  window.addEventListener('mousemove', onUrlWindowDragMove)
+  window.addEventListener('mouseup', onUrlWindowDragEnd)
+  event.preventDefault()
+}
+
+function onUrlMouseUp(event: MouseEvent) {
+  if (event.detail > 1) {
+    stopUrlDragListeners()
+    urlSelectAnchor = null
+    syncUrlCaret()
+  }
+}
+
+/**
+ * `{{URL}}` is one block. Double-click selects that variable, or the path beside it,
+ * and never both as a single string.
+ */
+function selectUrlRange(el: HTMLInputElement, start: number, end: number) {
+  const apply = () => {
+    try {
+      el.setSelectionRange(start, end)
+    } catch {
+      /* ignore */
+    }
+  }
+  apply()
+  // Word-selection can land after dblclick; apply again so {{URL}} stays one block.
+  requestAnimationFrame(apply)
+}
+
+function onUrlDblClick(event: MouseEvent) {
+  const el = urlInputRef.value
+  if (!el) return
+  const text = el.value
+  const index = urlCaretIndexAt(el, event.clientX)
+  const ranges = findUrlVarRanges(text)
+  const hit = ranges.find((range) => index >= range.start && index < range.end)
+  if (hit) {
+    selectUrlRange(el, hit.start, hit.end)
+    return
+  }
+
+  let start = el.selectionStart ?? index
+  let end = el.selectionEnd ?? index
+  if (start === end) {
+    start = index
+    end = Math.min(text.length, index + 1)
+  }
+  for (const range of ranges) {
+    if (end <= range.start || start >= range.end) continue
+    if (index >= range.end) start = Math.max(start, range.end)
+    else end = Math.min(end, range.start)
+  }
+  start = Math.max(0, Math.min(start, text.length))
+  end = Math.max(start, Math.min(end, text.length))
+  if (end > start) selectUrlRange(el, start, end)
+}
+
 function rebuildUrlVarHitBoxes() {
   const input = urlInputRef.value
   const text = displayUrl.value
@@ -1007,11 +1328,13 @@ function rebuildUrlVarHitBoxes() {
   const padL = parseFloat(getComputedStyle(input).paddingLeft) || 0
   const bottom = rect.bottom + 6
   const scrollLeft = input.scrollLeft
+  const gap = urlVarGapPx()
+  let shift = 0
   urlVarHitBoxes = findUrlVarRanges(text).map((r) => {
-    const left =
-      rect.left + padL + urlInputTextWidth(input, text.slice(0, r.start)) - scrollLeft
-    const right =
-      rect.left + padL + urlInputTextWidth(input, text.slice(0, r.end)) - scrollLeft
+    const left = rect.left + padL + urlInputTextWidth(input, text.slice(0, r.start)) + shift + gap - scrollLeft
+    shift += gap
+    const right = rect.left + padL + urlInputTextWidth(input, text.slice(0, r.end)) + shift - scrollLeft
+    shift += gap
     return { ...r, left, right, bottom }
   })
 }
@@ -1093,14 +1416,12 @@ function onUrlVarTipLeave() {
 
 function onUrlInputMouseMove(event: MouseEvent) {
   // Dragging to select text — skip heavy work (was freezing the UI).
-  if (event.buttons !== 0) {
-    if (urlVarHoverKey !== null || urlVarTip.value || urlVarTipShowTimer != null) {
-      const input = urlInputRef.value
-      if (input) input.style.cursor = ''
-      hideUrlVarTip()
+    if (event.buttons !== 0) {
+      if (urlVarHoverKey !== null || urlVarTip.value || urlVarTipShowTimer != null) {
+        hideUrlVarTip()
+      }
+      return
     }
-    return
-  }
 
   const clientX = event.clientX
   if (urlVarHoverRaf) cancelAnimationFrame(urlVarHoverRaf)
@@ -1116,14 +1437,12 @@ function onUrlInputMouseMove(event: MouseEvent) {
     if (!hit) {
       if (urlVarHoverKey !== null || urlVarTipShowTimer != null) {
         urlVarHoverKey = null
-        input.style.cursor = ''
         clearUrlVarTipShowTimer()
         scheduleHideUrlVarTip()
       }
       return
     }
 
-    input.style.cursor = 'pointer'
     if (urlVarHoverKey === hit.key) {
       // Still over same var — cancel pending hide if any.
       clearUrlVarTipHideTimer()
@@ -1135,8 +1454,6 @@ function onUrlInputMouseMove(event: MouseEvent) {
 }
 
 function onUrlInputMouseLeave() {
-  const input = urlInputRef.value
-  if (input) input.style.cursor = ''
   urlVarHoverKey = null
   clearUrlVarTipShowTimer()
   // Delay hide so pointer can move onto the tip bubble.
@@ -1212,6 +1529,7 @@ function syncUrlHighlightScroll(e: Event) {
   hideUrlVarTip()
   urlVarHoverKey = null
   urlVarHitBoxesFor = ''
+  syncUrlCaret()
 }
 
 async function refreshEnvVars() {
@@ -1244,6 +1562,7 @@ watch([environmentId, envVarsRevision], () => {
 
 function requestTabForProtocol(tab: RequestTabId | undefined, proto: Protocol): RequestTabId {
   const family = protocolFamily(proto)
+  if (family === 'tcp') return 'body'
   const current = tab ?? (family === 'grpc' ? 'message' : 'body')
   if (family === 'grpc') {
     if (current === 'headers' || current === 'metadata') return 'metadata'
@@ -1269,29 +1588,18 @@ const grpcRequestTabs: { id: RequestTabId; labelKey: string }[] = [
 
 const isGrpc = computed(() => protocolFamily(protocol.value) === 'grpc')
 const isWs = computed(() => protocolFamily(protocol.value) === 'ws')
+const isSocket = computed(() => protocolFamily(protocol.value) === 'tcp')
+const socketHex = ref(false)
+const socketWait = ref(true)
 
 const requestTabs = computed(() => {
+  if (isSocket.value) return allRequestTabs.filter((tab) => tab.id === 'body')
   if (isGrpc.value) return grpcRequestTabs
   if (isWs.value) {
     return allRequestTabs.filter((tab) => tab.id !== 'authorization')
   }
   return allRequestTabs
 })
-
-const headerKeySuggestions = [
-  'Accept',
-  'Accept-Language',
-  'Authorization',
-  'Cache-Control',
-  'Connection',
-  'Content-Type',
-  'Cookie',
-  'Host',
-  'Origin',
-  'Referer',
-  'User-Agent',
-  'X-Requested-With',
-]
 
 const bodyFormats = computed(() => {
   if (isWs.value) {
@@ -1369,11 +1677,13 @@ function isRequestCancelled(e: unknown): boolean {
   return msg.includes('request cancelled') || msg.includes('canceled')
 }
 
-async function onCancelSend() {
+async function onCancelSend(notify = true) {
   if (!sending.value) return
   sendGeneration += 1
   const id = activeRequestId.value
   activeRequestId.value = null
+  sending.value = false
+  if (notify) emit('state-change')
   if (id) {
     try {
       await invoke('cancel_http_request', { requestId: id })
@@ -1381,8 +1691,6 @@ async function onCancelSend() {
       // Request may have already finished.
     }
   }
-  sending.value = false
-  emit('state-change')
 }
 const wsSession = computed(() => ensureWsTabSession(props.tabId))
 const wsConnected = computed(() => wsSession.value.connected)
@@ -1448,6 +1756,9 @@ function onProtocolChange(value: string | number | null) {
   }
   const prevFamily = protocolFamily(protocol.value)
   protocol.value = next
+  if (protocolFamily(next) === 'tcp' && /^(tcp|udp):\/\//i.test(displayUrl.value)) {
+    displayUrl.value = displayUrl.value.replace(/^(tcp|udp):/i, next.toLowerCase() + ':')
+  }
   // Only user-driven protocol changes disconnect; tab switches must keep the socket.
   if (prevFamily === 'ws' && protocolFamily(next) !== 'ws') {
     void disconnectWsSession(true)
@@ -1459,6 +1770,12 @@ watch(protocol, (next) => {
   const allowed = methodsForProtocol(next)
   if (!allowed.includes(method.value)) {
     method.value = allowed[0] ?? 'GET'
+  }
+  if (protocolFamily(next) === 'tcp') {
+    requestTab.value = 'body'
+    responseTab.value = 'body'
+    bodyFormat.value = 'raw'
+    return
   }
   if (protocolFamily(next) === 'grpc') {
     if (requestTab.value !== 'message' && requestTab.value !== 'metadata') {
@@ -1799,7 +2116,7 @@ watch(responseDisplayBody, () => {
 })
 
 const responseBodySize = computed(() => {
-  const bytes = new TextEncoder().encode(response.value?.body ?? '').length
+  const bytes = response.value?.socketBytes ?? new TextEncoder().encode(response.value?.body ?? '').length
   if (bytes < 1024) return `${bytes} B`
   return `${(bytes / 1024).toFixed(1)} KB`
 })
@@ -1816,9 +2133,11 @@ function detectResponseBodyType(body: string): ResponseBodyType {
   return 'Text'
 }
 
-const isSendError = computed(() => Boolean(response.value?.error) || response.value?.status === 0)
+const isSendError = computed(() => Boolean(response.value?.error) ||
+  (response.value?.status === 0 && response.value.socketBytes == null))
 
 const responseStatusClass = computed(() => {
+  if (response.value?.socketBytes != null) return 'ok'
   const s = response.value?.status ?? 0
   if (response.value?.error || s === 0) return 'err'
   if (s >= 200 && s < 300) return 'ok'
@@ -2418,18 +2737,19 @@ const displayUrl = computed({
 const highlightedUrlHtml = computed(() => {
   const raw = displayUrl.value
   if (!raw) return ''
+  const ranges = findUrlVarRanges(raw)
+  if (!ranges.length) return escapeHtml(raw)
   let html = ''
   let last = 0
-  ENV_VAR_RE.lastIndex = 0
-  let match: RegExpExecArray | null
-  while ((match = ENV_VAR_RE.exec(raw))) {
-    html += escapeHtml(raw.slice(last, match.index))
-    const full = match[0]
-    const key = match[1].trim()
-    const ok = envVarKeys.value.has(key)
-    const end = match.index + full.length
-    html += `<span class="url-var ${ok ? 'url-var--ok' : 'url-var--missing'}">${escapeHtml(full)}</span>`
-    last = end
+  for (const range of ranges) {
+    html += escapeHtml(raw.slice(last, range.start))
+    const full = raw.slice(range.start, range.end)
+    const cls = range.ok ? 'url-var--ok' : 'url-var--missing'
+    const parts = full.match(/^(\{\{\s*)([\s\S]*?)(\s*\}\})$/)
+    html += parts
+      ? `<span class="url-var ${cls}"><span class="url-var__mark">${escapeHtml(parts[1])}</span>${escapeHtml(parts[2])}<span class="url-var__mark">${escapeHtml(parts[3])}</span></span>`
+      : `<span class="url-var ${cls}">${escapeHtml(full)}</span>`
+    last = range.end
   }
   html += escapeHtml(raw.slice(last))
   return html || '&nbsp;'
@@ -2439,6 +2759,7 @@ watch(displayUrl, () => {
   hideUrlVarTip()
   urlVarHoverKey = null
   urlVarHitBoxesFor = ''
+  syncUrlCaret()
 })
 
 function clearQueryParams() {
@@ -2993,6 +3314,17 @@ function resetGrpcState() {
 }
 
 function buildDetail() {
+  if (isSocket.value) {
+    return {
+      protocol: protocol.value,
+      request_body: {
+        format: 'raw',
+        raw: bodyRaw.value,
+        data_type: (socketHex.value ? 'Hex' : 'Text') + (socketWait.value ? '' : 'SendOnly'),
+        fields: [],
+      },
+    }
+  }
   if (isGrpc.value) {
     flushGrpcDraft()
     return {
@@ -3111,6 +3443,8 @@ async function resolveAuthArtifacts(url: string) {
 }
 
 function applyInitial(resetUi = false) {
+  socketHex.value = false
+  socketWait.value = true
   showHiddenHeaders.value = false
   disabledAutoHeaders.value = new Set()
   const init = props.initial
@@ -3123,8 +3457,8 @@ function applyInitial(resetUi = false) {
   const d = detail && typeof detail === 'object' ? (detail as Record<string, unknown>) : null
   if (d && isKnownProtocol(d.protocol)) {
     protocol.value = normalizeProtocol(d.protocol)
-  } else if (String(init?.method ?? '').toUpperCase() === 'GRPC') {
-    protocol.value = 'GRPC'
+  } else {
+    protocol.value = normalizeProtocol(init?.method ?? 'HTTP')
   }
 
   const allowed = methodsForProtocol(protocol.value)
@@ -3199,6 +3533,11 @@ function applyInitial(resetUi = false) {
     }
     const body = d.request_body as Record<string, unknown> | undefined
     if (body) {
+      if (isSocket.value) {
+        const type = String(body.data_type ?? '')
+        socketHex.value = type.startsWith('Hex')
+        socketWait.value = !type.endsWith('SendOnly')
+      }
       bodyRaw.value = String(body.raw ?? '')
       if (Array.isArray(body.fields) && body.fields.length) {
         formDataFields.value = (body.fields as any[]).map((x) => {
@@ -3264,6 +3603,11 @@ function applyInitial(resetUi = false) {
   }
 
   const catalog = parseGrpcCatalog(d)
+  if (isSocket.value) {
+    bodyFormat.value = 'raw'
+    requestTab.value = 'body'
+    responseTab.value = 'body'
+  }
   if (protocolFamily(protocol.value) === 'grpc') {
     if (catalog) {
       grpcProtoName.value = catalog.proto_name
@@ -3305,7 +3649,9 @@ async function loadFolders() {
 }
 
 async function onSend() {
+  const tab = props.tabId
   await refreshEnvVars()
+  if (tab !== props.tabId || !editorAlive || sending.value) return
   const substituted = applyEnvVars(displayUrl.value.trim(), envVarMap.value)
   const url = resolveRequestUrl(substituted)
   if (!url) {
@@ -3384,6 +3730,35 @@ async function onSend() {
   responseTab.value = 'body'
   const started = Date.now()
   try {
+    if (isSocket.value) {
+      const wait = socketWait.value
+      const result = await invoke<{
+        bytes: number; hex: boolean; body: string; duration_ms: number; history_id: number
+      }>('send_socket_request', {
+        args: {
+          protocol: protocol.value,
+          url,
+          body: applyEnvVars(bodyRaw.value, envVarMap.value),
+          hex: socketHex.value,
+          wait_reply: wait,
+          request_id: requestId,
+          interface_id: props.interfaceId ?? null,
+          folder_id: Number(folderId.value) || null,
+        },
+      })
+      if (gen !== sendGeneration) return
+      response.value = {
+        status: 0,
+        status_text: t(wait ? 'socket.received' : 'socket.sent') + (wait && result.hex ? ' · HEX' : ''),
+        socketBytes: result.bytes,
+        headers: [],
+        body: result.body,
+        duration_ms: result.duration_ms,
+        history_id: result.history_id,
+      }
+      responseBodyType.value = result.hex ? 'Text' : detectResponseBodyType(result.body)
+      return
+    }
     const auth = await resolveAuthArtifacts(url)
     if (gen !== sendGeneration) return
     authSignedHeaders.value = auth.headers
@@ -3461,6 +3836,10 @@ function getSnapshot() {
 
 function syncBaseline() {
   baselineSnapshot.value = getSnapshot()
+}
+
+function getBaseline() {
+  return baselineSnapshot.value
 }
 
 function setBaseline(snapshot: string) {
@@ -3544,7 +3923,15 @@ async function onSave(): Promise<boolean> {
   }
 }
 
-defineExpose({ save: onSave, exportTabState, getSnapshot, syncBaseline, setBaseline, isDirty })
+defineExpose({
+  save: onSave,
+  exportTabState,
+  getSnapshot,
+  getBaseline,
+  syncBaseline,
+  setBaseline,
+  isDirty,
+})
 
 const editorReady = ref(false)
 const trackDirty = ref(false)
@@ -3553,6 +3940,7 @@ let editorAlive = false
 const contentSnapshot = computed(() => getSnapshot())
 
 onMounted(async () => {
+  document.addEventListener('selectionchange', onUrlSelectionChange)
   editorAlive = true
   baselineSnapshot.value = ''
   await Promise.all([loadFolders(), refreshEnvVars()])
@@ -3570,6 +3958,10 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (sending.value) void onCancelSend(false)
+  document.removeEventListener('selectionchange', onUrlSelectionChange)
+  if (urlCaretFrame) cancelAnimationFrame(urlCaretFrame)
+  stopUrlDragListeners()
   editorAlive = false
   trackDirty.value = false
   editorReady.value = false
@@ -3604,6 +3996,7 @@ watch(
   () => [props.workspaceId, props.projectId, props.initial],
   async (next, prev) => {
     if (!editorAlive) return
+    if (sending.value) void onCancelSend(false)
     trackDirty.value = false
     baselineSnapshot.value = ''
     const projectChanged =

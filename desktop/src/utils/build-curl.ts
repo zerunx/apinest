@@ -118,7 +118,7 @@ export function buildCurlFromTabState(
   state: CurlTabState | null | undefined,
   variables?: Record<string, string> | null,
 ): string {
-  if (!state) return ''
+  if (!state || state.method === 'TCP' || state.method === 'UDP') return ''
 
   const vars = variables ?? {}
   const detail = state.detail ?? {}

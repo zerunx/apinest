@@ -11,6 +11,10 @@ const http: AxiosInstance = axios.create({
 })
 
 http.interceptors.request.use((config) => {
+  // This client is reserved for the same-origin Nest API.
+  if (config.baseURL !== '/api' || !/^\/(?![/\\])/.test(config.url ?? '')) {
+    throw new Error('无效的 API 地址')
+  }
   const token = getAccessToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
@@ -41,14 +45,20 @@ function redirectToLogin() {
   window.location.assign(loginUrl)
 }
 
+function expireSession(authorization: unknown) {
+  const token = getAccessToken()
+  if (!token || authorization !== `Bearer ${token}`) return
+  clearAuth()
+  redirectToLogin()
+}
+
 http.interceptors.response.use(
   (response: AxiosResponse<ApiResponse>) => {
     const payload = response.data
 
     if (payload.code !== 0) {
       if (payload.code === 401) {
-        clearAuth()
-        redirectToLogin()
+        expireSession(response.config.headers.Authorization)
       }
       return Promise.reject(new Error(payload.message || '请求失败'))
     }
@@ -57,8 +67,7 @@ http.interceptors.response.use(
   },
   (error) => {
     if (error.response?.status === 401) {
-      clearAuth()
-      redirectToLogin()
+      expireSession(error.config?.headers?.Authorization)
     }
 
     const message =

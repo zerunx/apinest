@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { loginDestination } from '@/utils/auth-storage'
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { FormInstance, FormRules } from 'element-plus'
@@ -37,8 +38,7 @@ async function handleSubmit() {
   try {
     await login(form)
     ElMessage.success(t('auth.login.success'))
-    const redirect = (route.query.redirect as string) || '/home'
-    router.push(redirect)
+    router.replace(loginDestination(route.query.redirect))
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : t('auth.login.failed'))
   } finally {
