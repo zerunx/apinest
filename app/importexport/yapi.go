@@ -50,7 +50,7 @@ func ConvertYApiDocument(raw json.RawMessage) (*Document, error) {
 		return nil, err
 	}
 	if len(cats) == 0 {
-		return nil, bizerr.New("YApi file has no categories")
+		return nil, bizerr.New("yapiNoCategories", "YApi file has no categories")
 	}
 
 	tree := make([]Node, 0, len(cats))
@@ -61,7 +61,7 @@ func ConvertYApiDocument(raw json.RawMessage) (*Document, error) {
 		tree = append(tree, folder)
 	}
 	if apiCount == 0 {
-		return nil, bizerr.New("YApi file has no importable APIs")
+		return nil, bizerr.New("yapiNoApis", "YApi file has no importable APIs")
 	}
 
 	return &Document{
@@ -77,23 +77,23 @@ func ConvertYApiDocument(raw json.RawMessage) (*Document, error) {
 func parseYApiCategories(raw json.RawMessage) ([]yapiCategory, error) {
 	trim := strings.TrimSpace(string(raw))
 	if trim == "" {
-		return nil, bizerr.New("import file is not valid JSON")
+		return nil, bizerr.New("invalidImportJson", "import file is not valid JSON")
 	}
 
 	if strings.HasPrefix(trim, "[") {
 		var cats []yapiCategory
 		if err := json.Unmarshal(raw, &cats); err != nil {
-			return nil, bizerr.New("import file is not valid JSON")
+			return nil, bizerr.New("invalidImportJson", "import file is not valid JSON")
 		}
 		if !looksLikeYApiCategories(cats) {
-			return nil, bizerr.New("not a YApi export file")
+			return nil, bizerr.New("invalidYapiFile", "not a YApi export file")
 		}
 		return cats, nil
 	}
 
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
-		return nil, bizerr.New("import file is not valid JSON")
+		return nil, bizerr.New("invalidImportJson", "import file is not valid JSON")
 	}
 
 	// Single category object.
@@ -111,7 +111,7 @@ func parseYApiCategories(raw json.RawMessage) ([]yapiCategory, error) {
 			}
 		}
 	}
-	return nil, bizerr.New("not a YApi export file")
+	return nil, bizerr.New("invalidYapiFile", "not a YApi export file")
 }
 
 func looksLikeYApiCategories(cats []yapiCategory) bool {

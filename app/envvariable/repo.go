@@ -27,7 +27,7 @@ func (Repo) EnsureExists(ctx context.Context, environmentID, variableID int64) e
 		return err
 	}
 	if !exists {
-		return bizerr.New("variable not found")
+		return bizerr.New("variableNotFound", "variable not found")
 	}
 	return nil
 }

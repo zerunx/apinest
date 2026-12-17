@@ -12,6 +12,7 @@
           <h1>{{ t('install.title') }}</h1>
           <p>{{ t('install.subtitle') }}</p>
         </div>
+        <LocaleSwitcher />
       </div>
     </header>
 
@@ -301,6 +302,7 @@ import { markAppInstalled } from '@/router'
 import { fetchInstallStatus, submitInstall, testDatabaseConnection } from '@/api/install'
 import type { InstallCredentials, InstallPayload } from '@/types/install'
 import { useLocale } from '@/composables/useLocale'
+import LocaleSwitcher from '@/components/LocaleSwitcher.vue'
 
 const { t } = useLocale()
 
@@ -642,6 +644,10 @@ onMounted(async () => {
   height: 48px;
   object-fit: contain;
   display: block;
+}
+
+.install-topbar__text {
+  flex: 1;
 }
 
 .install-topbar__text h1 {

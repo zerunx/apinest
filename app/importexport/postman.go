@@ -80,13 +80,13 @@ type postmanResponse struct {
 func ConvertPostmanCollection(raw json.RawMessage) (*Document, error) {
 	var col postmanCollection
 	if err := json.Unmarshal(raw, &col); err != nil {
-		return nil, bizerr.New("import file is not valid JSON")
+		return nil, bizerr.New("invalidImportJson", "import file is not valid JSON")
 	}
 	if !isPostmanCollection(col) {
-		return nil, bizerr.New("not a Postman Collection file")
+		return nil, bizerr.New("invalidPostmanFile", "not a Postman Collection file")
 	}
 	if len(col.Item) == 0 {
-		return nil, bizerr.New("Postman Collection has no items")
+		return nil, bizerr.New("postmanEmpty", "Postman Collection has no items")
 	}
 
 	children := convertPostmanItems(col.Item)

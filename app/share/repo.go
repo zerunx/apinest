@@ -39,7 +39,7 @@ func (Repo) GetByID(ctx context.Context, workspaceID, shareID int64) (*ent.Proje
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, bizerr.New("share not found")
+			return nil, bizerr.New("shareNotFound", "share not found")
 		}
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func (Repo) GetByIDForUpdate(ctx context.Context, workspaceID, shareID int64) (*
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, bizerr.New("share not found")
+			return nil, bizerr.New("shareNotFound", "share not found")
 		}
 		return nil, err
 	}
@@ -71,7 +71,7 @@ func (Repo) FindByCode(ctx context.Context, shareCode string) (*ent.ProjectShare
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, bizerr.New("share link is invalid or closed")
+			return nil, bizerr.New("invalidShareLink", "share link is invalid or closed")
 		}
 		return nil, err
 	}
@@ -87,7 +87,7 @@ func (Repo) FindByCodeWithItems(ctx context.Context, shareCode string) (*ent.Pro
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, bizerr.New("share link is invalid or closed")
+			return nil, bizerr.New("invalidShareLink", "share link is invalid or closed")
 		}
 		return nil, err
 	}
@@ -100,11 +100,11 @@ func (Repo) LoadEnabledShare(ctx context.Context, shareCode, password string) (*
 		return nil, err
 	}
 	if !row.Enabled {
-		return nil, bizerr.New("share is closed")
+		return nil, bizerr.New("shareClosed", "share is closed")
 	}
 	if strings.TrimSpace(row.Password) != "" {
 		if !utils.Verify(password, row.Password) {
-			return nil, bizerr.New("incorrect access password")
+			return nil, bizerr.New("incorrectAccessPassword", "incorrect access password")
 		}
 	}
 	return row, nil

@@ -27,7 +27,7 @@ func RequireMember(ctx context.Context, userID, workspaceID int64) (*Access, err
 		return nil, err
 	}
 	if !exists {
-		return nil, bizerr.New("workspace not found")
+		return nil, bizerr.New("workspaceNotFound", "workspace not found")
 	}
 
 	member, err := getMembership(ctx, workspaceID, userID)
@@ -48,7 +48,7 @@ func Require(ctx context.Context, userID, workspaceID int64, action Action) (*Ac
 		return nil, err
 	}
 	if !action.Allowed(access.Role) {
-		return nil, bizerr.New("permission denied")
+		return nil, bizerr.New("permissionDenied", "permission denied")
 	}
 	return access, nil
 }
@@ -63,7 +63,7 @@ func getMembership(ctx context.Context, workspaceID, userID int64) (*ent.Workspa
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, bizerr.New("no permission to access this workspace")
+			return nil, bizerr.New("workspaceAccessDenied", "no permission to access this workspace")
 		}
 		return nil, err
 	}

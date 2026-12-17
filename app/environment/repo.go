@@ -27,7 +27,7 @@ func (Repo) EnsureExists(ctx context.Context, projectID, environmentID int64) er
 		return err
 	}
 	if !exists {
-		return bizerr.New("environment not found")
+		return bizerr.New("environmentNotFound", "environment not found")
 	}
 	return nil
 }

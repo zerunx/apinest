@@ -83,18 +83,18 @@ type apifoxRespEx struct {
 func ConvertApifoxDocument(raw json.RawMessage) (*Document, error) {
 	var root apifoxRoot
 	if err := json.Unmarshal(raw, &root); err != nil {
-		return nil, bizerr.New("import file is not valid JSON")
+		return nil, bizerr.New("invalidImportJson", "import file is not valid JSON")
 	}
 	if !isApifoxDocument(root) {
-		return nil, bizerr.New("not an Apifox export file")
+		return nil, bizerr.New("invalidApifoxFile", "not an Apifox export file")
 	}
 	if len(root.APICollection) == 0 {
-		return nil, bizerr.New("Apifox file has no API collection")
+		return nil, bizerr.New("apifoxNoCollection", "Apifox file has no API collection")
 	}
 
 	children := convertApifoxItems(root.APICollection)
 	if len(children) == 0 {
-		return nil, bizerr.New("Apifox file has no importable APIs")
+		return nil, bizerr.New("apifoxNoApis", "Apifox file has no importable APIs")
 	}
 
 	name := strings.TrimSpace(root.Info.Name)

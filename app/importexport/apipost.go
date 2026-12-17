@@ -61,7 +61,7 @@ func ConvertApiPostDocument(raw json.RawMessage) (*Document, error) {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, bizerr.New("ApiPost file has no folders or APIs")
+		return nil, bizerr.New("apiPostEmpty", "ApiPost file has no folders or APIs")
 	}
 
 	tree := convertApiPostNodes(nodes)
@@ -70,7 +70,7 @@ func ConvertApiPostDocument(raw json.RawMessage) (*Document, error) {
 		tree = convertApiPostFlat(nodes)
 	}
 	if len(tree) == 0 {
-		return nil, bizerr.New("ApiPost file has no importable APIs")
+		return nil, bizerr.New("apiPostNoApis", "ApiPost file has no importable APIs")
 	}
 
 	return &Document{
@@ -86,17 +86,17 @@ func ConvertApiPostDocument(raw json.RawMessage) (*Document, error) {
 func extractApiPostNodes(raw json.RawMessage) ([]apiPostNode, string, error) {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" {
-		return nil, "", bizerr.New("import file is not valid JSON")
+		return nil, "", bizerr.New("invalidImportJson", "import file is not valid JSON")
 	}
 
 	switch trimmed[0] {
 	case '[':
 		var nodes []apiPostNode
 		if err := json.Unmarshal(raw, &nodes); err != nil {
-			return nil, "", bizerr.New("import file is not valid JSON")
+			return nil, "", bizerr.New("invalidImportJson", "import file is not valid JSON")
 		}
 		if !looksLikeApiPostNodes(nodes) {
-			return nil, "", bizerr.New("not an ApiPost export file")
+			return nil, "", bizerr.New("invalidApiPostFile", "not an ApiPost export file")
 		}
 		return nodes, "", nil
 	case '{':
@@ -107,7 +107,7 @@ func extractApiPostNodes(raw json.RawMessage) ([]apiPostNode, string, error) {
 			Apis []apiPostNode `json:"apis"`
 		}
 		if err := json.Unmarshal(raw, &wrapper); err != nil {
-			return nil, "", bizerr.New("import file is not valid JSON")
+			return nil, "", bizerr.New("invalidImportJson", "import file is not valid JSON")
 		}
 		if len(wrapper.Apis) == 0 || !looksLikeApiPostNodes(wrapper.Apis) {
 			// Sometimes root itself is a single folder/api object.
@@ -115,7 +115,7 @@ func extractApiPostNodes(raw json.RawMessage) ([]apiPostNode, string, error) {
 			if err := json.Unmarshal(raw, &one); err == nil && strings.TrimSpace(one.TargetType) != "" {
 				return []apiPostNode{one}, strings.TrimSpace(one.Name), nil
 			}
-			return nil, "", bizerr.New("not an ApiPost export file")
+			return nil, "", bizerr.New("invalidApiPostFile", "not an ApiPost export file")
 		}
 		name := ""
 		if wrapper.Project != nil {
@@ -123,7 +123,7 @@ func extractApiPostNodes(raw json.RawMessage) ([]apiPostNode, string, error) {
 		}
 		return wrapper.Apis, name, nil
 	default:
-		return nil, "", bizerr.New("import file is not valid JSON")
+		return nil, "", bizerr.New("invalidImportJson", "import file is not valid JSON")
 	}
 }
 

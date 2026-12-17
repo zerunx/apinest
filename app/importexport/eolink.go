@@ -79,7 +79,7 @@ type eoResult struct {
 func ConvertEolinkDocument(raw json.RawMessage) (*Document, error) {
 	var root eoGroup
 	if err := json.Unmarshal(raw, &root); err != nil {
-		return nil, bizerr.New("import file is not valid JSON")
+		return nil, bizerr.New("invalidImportJson", "import file is not valid JSON")
 	}
 	if !isEolinkDocument(root) {
 		// Some exports wrap as array of groups.
@@ -97,7 +97,7 @@ func ConvertEolinkDocument(raw json.RawMessage) (*Document, error) {
 				Tree:       children,
 			}, nil
 		}
-		return nil, bizerr.New("not an Eolink export file")
+		return nil, bizerr.New("invalidEolinkFile", "not an Eolink export file")
 	}
 
 	tree := []Node{convertEoGroup(root)}

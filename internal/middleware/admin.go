@@ -34,7 +34,7 @@ func AdminRequired() gin.HandlerFunc {
 		}
 
 		if !u.IsAdmin {
-			response.Forbidden(c, "需要管理员权限")
+			response.Forbidden(c, "adminRequired", "需要管理员权限")
 			c.Abort()
 			return
 		}

@@ -43,13 +43,13 @@ var openAPIMethods = []string{"get", "post", "put", "patch", "delete", "head", "
 func ConvertOpenAPIDocument(raw json.RawMessage) (*Document, error) {
 	var root openAPIRoot
 	if err := json.Unmarshal(raw, &root); err != nil {
-		return nil, bizerr.New("import file is not valid JSON")
+		return nil, bizerr.New("invalidImportJson", "import file is not valid JSON")
 	}
 	if !isOpenAPIDocument(root) {
-		return nil, bizerr.New("not an OpenAPI / Swagger file")
+		return nil, bizerr.New("invalidOpenapiFile", "not an OpenAPI / Swagger file")
 	}
 	if len(root.Paths) == 0 {
-		return nil, bizerr.New("OpenAPI document has no paths")
+		return nil, bizerr.New("openapiNoPaths", "OpenAPI document has no paths")
 	}
 
 	var rootMap map[string]any
@@ -104,7 +104,7 @@ func ConvertOpenAPIDocument(raw json.RawMessage) (*Document, error) {
 	}
 	children = append(children, untagged...)
 	if len(children) == 0 {
-		return nil, bizerr.New("OpenAPI document has no operations")
+		return nil, bizerr.New("openapiNoOperations", "OpenAPI document has no operations")
 	}
 
 	title := strings.TrimSpace(root.Info.Title)

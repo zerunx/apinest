@@ -69,7 +69,7 @@ func LoadDetail(ctx context.Context, projectID, interfaceID int64) (*DetailItem,
 
 func (Service) Create(ctx context.Context, userID int64, params CreateRequest) (int64, error) {
 	if userID <= 0 {
-		return 0, bizerr.New("not logged in")
+		return 0, bizerr.New("notLoggedIn", "not logged in")
 	}
 	if _, err := project.RequireAccess(ctx, userID, params.WorkspaceID, params.ProjectID, workspace.ActionProjectCreate); err != nil {
 		return 0, err
@@ -284,7 +284,7 @@ func (Service) Reorder(ctx context.Context, userID int64, params ReorderRequest)
 	}
 
 	if len(params.InterfaceIDs) != len(rows) {
-		return bizerr.New("interface list is incomplete")
+		return bizerr.New("incompleteInterfaceList", "interface list is incomplete")
 	}
 
 	existingIDs := make(map[int64]struct{}, len(rows))
@@ -295,10 +295,10 @@ func (Service) Reorder(ctx context.Context, userID int64, params ReorderRequest)
 	seen := make(map[int64]struct{}, len(params.InterfaceIDs))
 	for _, id := range params.InterfaceIDs {
 		if _, ok := existingIDs[id]; !ok {
-			return bizerr.New("interface does not exist or does not belong to this folder")
+			return bizerr.New("interfaceFolderMismatch", "interface does not exist or does not belong to this folder")
 		}
 		if _, dup := seen[id]; dup {
-			return bizerr.New("duplicate interfaces in list")
+			return bizerr.New("duplicateInterfaces", "duplicate interfaces in list")
 		}
 		seen[id] = struct{}{}
 	}

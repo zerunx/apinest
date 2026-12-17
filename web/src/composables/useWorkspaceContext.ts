@@ -1,5 +1,6 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useLocale } from '@/composables/useLocale'
 import {
   createFolder,
   deleteFolder,
@@ -285,6 +286,7 @@ function expandToNode(nodes: ApiTreeNode[], nodeId: string, expanded: Set<string
 }
 
 export function useWorkspaceContext() {
+  const { t } = useLocale()
   const activeWorkspace = computed(
     () => workspaces.value.find((item) => item.id === activeWorkspaceId.value) ?? null,
   )
@@ -1171,7 +1173,7 @@ export function useWorkspaceContext() {
 
   function openCreateProject() {
     if (!activeWorkspaceId.value) {
-      ElMessage.warning('请先选择工作空间')
+      ElMessage.warning(t('workspace.selectWorkspaceFirst'))
       return
     }
     createProjectVisible.value = true

@@ -87,7 +87,7 @@ func createInvite(ctx context.Context, workspaceID, userID int64, role uint8) (*
 			SetExpiresAt(inviteExpiresAt()).
 			Save(ctx)
 	}
-	return nil, bizerr.New("failed to generate invite code, please retry")
+	return nil, bizerr.New("inviteCodeFailed", "failed to generate invite code, please retry")
 }
 
 func findActiveInvite(ctx context.Context, workspaceID int64, role uint8) (*ent.WorkspaceInvite, error) {
@@ -112,7 +112,7 @@ func (Service) GetInviteLink(ctx context.Context, userID int64, params InviteLin
 		role = appworkspace.RoleViewer
 	}
 	if !appworkspace.IsInviteLinkRole(role) {
-		return nil, bizerr.New("invite role must be editor or viewer")
+		return nil, bizerr.New("invalidInviteRole", "invite role must be editor or viewer")
 	}
 
 	ws, err := database.DB.Workspace.
@@ -121,7 +121,7 @@ func (Service) GetInviteLink(ctx context.Context, userID int64, params InviteLin
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, bizerr.New("workspace not found")
+			return nil, bizerr.New("workspaceNotFound", "workspace not found")
 		}
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func (Service) RefreshInviteLink(ctx context.Context, userID int64, params Invit
 		role = appworkspace.RoleViewer
 	}
 	if !appworkspace.IsInviteLinkRole(role) {
-		return nil, bizerr.New("invite role must be editor or viewer")
+		return nil, bizerr.New("invalidInviteRole", "invite role must be editor or viewer")
 	}
 
 	ws, err := database.DB.Workspace.
@@ -157,7 +157,7 @@ func (Service) RefreshInviteLink(ctx context.Context, userID int64, params Invit
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, bizerr.New("workspace not found")
+			return nil, bizerr.New("workspaceNotFound", "workspace not found")
 		}
 		return nil, err
 	}
@@ -185,7 +185,7 @@ func (Service) RefreshInviteLink(ctx context.Context, userID int64, params Invit
 func loadInviteByCode(ctx context.Context, code string) (*ent.WorkspaceInvite, *ent.Workspace, error) {
 	code = strings.TrimSpace(code)
 	if code == "" {
-		return nil, nil, bizerr.New("invalid invite code")
+		return nil, nil, bizerr.New("invalidInviteCode", "invalid invite code")
 	}
 
 	inv, err := database.DB.WorkspaceInvite.
@@ -194,12 +194,12 @@ func loadInviteByCode(ctx context.Context, code string) (*ent.WorkspaceInvite, *
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, nil, bizerr.New("invite link is invalid or expired")
+			return nil, nil, bizerr.New("inviteExpired", "invite link is invalid or expired")
 		}
 		return nil, nil, err
 	}
 	if !inv.ExpiresAt.After(time.Now()) {
-		return nil, nil, bizerr.New("invite link is invalid or expired")
+		return nil, nil, bizerr.New("inviteExpired", "invite link is invalid or expired")
 	}
 
 	ws, err := database.DB.Workspace.
@@ -208,7 +208,7 @@ func loadInviteByCode(ctx context.Context, code string) (*ent.WorkspaceInvite, *
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, nil, bizerr.New("workspace not found")
+			return nil, nil, bizerr.New("workspaceNotFound", "workspace not found")
 		}
 		return nil, nil, err
 	}

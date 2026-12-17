@@ -31,11 +31,11 @@ func (Service) Status() StatusResponse {
 
 func (s Service) TestDatabase(params TestDatabaseRequest) (TestDatabaseResponse, error) {
 	if runtime.IsInstalled() {
-		return TestDatabaseResponse{}, bizerr.New("system is already installed")
+		return TestDatabaseResponse{}, bizerr.New("alreadyInstalled", "system is already installed")
 	}
 
 	if params.Database.Driver == "mysql" {
-		return TestDatabaseResponse{}, bizerr.New("MySQL will be supported in a later version; please use PostgreSQL for now")
+		return TestDatabaseResponse{}, bizerr.New("mysqlUnsupported", "MySQL will be supported in a later version; please use PostgreSQL for now")
 	}
 
 	cfg := toDatabaseConfig(params.Database)
@@ -51,7 +51,7 @@ func (s Service) TestDatabase(params TestDatabaseRequest) (TestDatabaseResponse,
 	adminCfg.DBName = "postgres"
 
 	if err := database.TestConnection(adminCfg); err != nil {
-		return TestDatabaseResponse{}, bizerr.New("cannot connect to the database; check host, port, username, and password")
+		return TestDatabaseResponse{}, bizerr.New("databaseConnectionFailed", "cannot connect to the database; check host, port, username, and password")
 	}
 
 	return TestDatabaseResponse{
@@ -65,41 +65,41 @@ func (s Service) Install(ctx context.Context, params InstallRequest) (InstallRes
 	defer installMu.Unlock()
 
 	if runtime.IsInstalled() {
-		return InstallResponse{}, bizerr.New("system is already installed")
+		return InstallResponse{}, bizerr.New("alreadyInstalled", "system is already installed")
 	}
 
 	if params.Database.Driver == "mysql" {
-		return InstallResponse{}, bizerr.New("MySQL will be supported in a later version; please use PostgreSQL for now")
+		return InstallResponse{}, bizerr.New("mysqlUnsupported", "MySQL will be supported in a later version; please use PostgreSQL for now")
 	}
 
 	if params.Admin.Password != params.Admin.ConfirmPassword {
-		return InstallResponse{}, bizerr.New("admin passwords do not match")
+		return InstallResponse{}, bizerr.New("adminPasswordMismatch", "admin passwords do not match")
 	}
 
 	adminAccount := strings.TrimSpace(params.Admin.Username)
 	if !accountPattern.MatchString(adminAccount) {
-		return InstallResponse{}, bizerr.New("admin account may only contain letters, digits, and underscores")
+		return InstallResponse{}, bizerr.New("invalidAdminAccount", "admin account may only contain letters, digits, and underscores")
 	}
 
 	appUser := params.AppDatabase.Username
 	appPassword := params.AppDatabase.Password
 
 	if !pgRoleNamePattern.MatchString(appUser) {
-		return InstallResponse{}, bizerr.New("app database username must start with a lowercase letter and contain only lowercase letters, digits, and underscores")
+		return InstallResponse{}, bizerr.New("invalidDatabaseUser", "app database username must start with a lowercase letter and contain only lowercase letters, digits, and underscores")
 	}
 
 	if appUser == params.Database.User {
-		return InstallResponse{}, bizerr.New("app database username cannot be the same as the superuser name")
+		return InstallResponse{}, bizerr.New("databaseUserConflict", "app database username cannot be the same as the superuser name")
 	}
 
 	cfg := toDatabaseConfig(params.Database)
 
 	if err := database.EnsureDatabase(cfg); err != nil {
-		return InstallResponse{}, bizerr.New(fmt.Sprintf("failed to create database: %v", err))
+		return InstallResponse{}, bizerr.New("createDatabaseFailed", fmt.Sprintf("failed to create database: %v", err))
 	}
 
 	if err := database.EnsureAppUser(cfg, appUser, appPassword); err != nil {
-		return InstallResponse{}, bizerr.New(fmt.Sprintf("failed to create app database user: %v", err))
+		return InstallResponse{}, bizerr.New("createDatabaseUserFailed", fmt.Sprintf("failed to create app database user: %v", err))
 	}
 
 	appCfg := cfg
@@ -107,7 +107,7 @@ func (s Service) Install(ctx context.Context, params InstallRequest) (InstallRes
 	appCfg.Password = appPassword
 
 	if err := database.InitWithConfig(appCfg); err != nil {
-		return InstallResponse{}, bizerr.New(fmt.Sprintf("failed to initialize database: %v", err))
+		return InstallResponse{}, bizerr.New("initializeDatabaseFailed", fmt.Sprintf("failed to initialize database: %v", err))
 	}
 
 	hash, err := utils.Hash(params.Admin.Password)
@@ -124,7 +124,7 @@ func (s Service) Install(ctx context.Context, params InstallRequest) (InstallRes
 		SetStatus(1).
 		Save(ctx)
 	if err != nil {
-		return InstallResponse{}, bizerr.New(fmt.Sprintf("failed to create admin: %v", err))
+		return InstallResponse{}, bizerr.New("createAdminFailed", fmt.Sprintf("failed to create admin: %v", err))
 	}
 
 	runtimeCfg := configs.RuntimeConfig{
@@ -143,7 +143,7 @@ func (s Service) Install(ctx context.Context, params InstallRequest) (InstallRes
 	}
 
 	if err := runtime.Save(runtimeCfg); err != nil {
-		return InstallResponse{}, bizerr.New(fmt.Sprintf("failed to save config: %v", err))
+		return InstallResponse{}, bizerr.New("saveConfigFailed", fmt.Sprintf("failed to save config: %v", err))
 	}
 
 	return InstallResponse{

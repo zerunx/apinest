@@ -64,12 +64,12 @@ func (Service) Update(ctx context.Context, userID int64, params UpdateRequest) e
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return bizerr.New("member not found")
+			return bizerr.New("memberNotFound", "member not found")
 		}
 		return err
 	}
 	if target.Role == workspace.RoleOwner {
-		return bizerr.New("cannot change the owner role")
+		return bizerr.New("ownerRoleLocked", "cannot change the owner role")
 	}
 
 	_, err = database.DB.WorkspaceMember.
@@ -93,12 +93,12 @@ func (Service) Delete(ctx context.Context, userID int64, params DeleteRequest) e
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return bizerr.New("member not found")
+			return bizerr.New("memberNotFound", "member not found")
 		}
 		return err
 	}
 	if target.Role == workspace.RoleOwner {
-		return bizerr.New("cannot remove the owner")
+		return bizerr.New("cannotRemoveOwner", "cannot remove the owner")
 	}
 
 	return database.DB.WorkspaceMember.DeleteOneID(params.MemberID).Exec(ctx)

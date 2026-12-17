@@ -79,7 +79,7 @@ func (Service) Get(ctx context.Context, userID int64, params GetRequest) (*Item,
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, bizerr.New("workspace not found")
+			return nil, bizerr.New("workspaceNotFound", "workspace not found")
 		}
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func (Service) Update(ctx context.Context, userID int64, params UpdateRequest) e
 		Save(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return bizerr.New("workspace not found")
+			return bizerr.New("workspaceNotFound", "workspace not found")
 		}
 		return err
 	}
@@ -137,7 +137,7 @@ func (Service) TransferOwner(ctx context.Context, userID int64, params TransferO
 		return err
 	}
 	if params.OwnerID == userID {
-		return bizerr.New("cannot transfer to yourself")
+		return bizerr.New("cannotTransferToSelf", "cannot transfer to yourself")
 	}
 
 	exists, err := database.DB.User.
@@ -148,7 +148,7 @@ func (Service) TransferOwner(ctx context.Context, userID int64, params TransferO
 		return err
 	}
 	if !exists {
-		return bizerr.New("target user not found")
+		return bizerr.New("targetUserNotFound", "target user not found")
 	}
 
 	tx, err := database.DB.Tx(ctx)
@@ -163,7 +163,7 @@ func (Service) TransferOwner(ctx context.Context, userID int64, params TransferO
 	if err != nil {
 		_ = tx.Rollback()
 		if ent.IsNotFound(err) {
-			return bizerr.New("workspace not found")
+			return bizerr.New("workspaceNotFound", "workspace not found")
 		}
 		return err
 	}

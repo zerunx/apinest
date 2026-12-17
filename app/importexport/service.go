@@ -134,7 +134,7 @@ func parseImportDocument(source string, raw json.RawMessage) (Document, error) {
 	case SourceApinest:
 		var doc Document
 		if err := json.Unmarshal(raw, &doc); err != nil {
-			return Document{}, bizerr.New("import file is not valid JSON")
+			return Document{}, bizerr.New("invalidImportJson", "import file is not valid JSON")
 		}
 		if err := validateDocument(doc); err != nil {
 			return Document{}, err
@@ -177,16 +177,16 @@ func parseImportDocument(source string, raw json.RawMessage) (Document, error) {
 		}
 		return *doc, nil
 	default:
-		return Document{}, bizerr.New("this import format is not supported yet")
+		return Document{}, bizerr.New("unsupportedImportFormat", "this import format is not supported yet")
 	}
 }
 
 func validateDocument(doc Document) error {
 	if !strings.EqualFold(strings.TrimSpace(doc.Format), FormatApinest) {
-		return bizerr.New("not an ApiNest export file")
+		return bizerr.New("invalidApiNestFile", "not an ApiNest export file")
 	}
 	if doc.Version != Version {
-		return bizerr.New("unsupported export version")
+		return bizerr.New("unsupportedExportVersion", "unsupported export version")
 	}
 	return nil
 }

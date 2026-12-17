@@ -95,7 +95,7 @@ func (Service) Add(ctx context.Context, operatorID int64, params AddRequest) err
 		return err
 	}
 	if !exists {
-		return bizerr.New("user not found")
+		return bizerr.New("userNotFound", "user not found")
 	}
 
 	isWSMember, err := database.DB.WorkspaceMember.
@@ -109,7 +109,7 @@ func (Service) Add(ctx context.Context, operatorID int64, params AddRequest) err
 		return err
 	}
 	if !isWSMember {
-		return bizerr.New("can only add members who already joined this workspace")
+		return bizerr.New("workspaceMembershipRequired", "can only add members who already joined this workspace")
 	}
 
 	return project.AddMember(ctx, params.WorkspaceID, params.ProjectID, params.UserID)
@@ -128,7 +128,7 @@ func (Service) Remove(ctx context.Context, operatorID int64, params RemoveReques
 		return err
 	}
 	if p.CreatedBy == params.UserID {
-		return bizerr.New("cannot remove the project creator")
+		return bizerr.New("cannotRemoveCreator", "cannot remove the project creator")
 	}
 
 	return project.RemoveMember(ctx, params.ProjectID, params.UserID)

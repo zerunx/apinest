@@ -26,7 +26,7 @@ func (c UserService) Create(ctx context.Context, params CreateRequest) error {
 	}
 
 	if exist {
-		return bizerr.New("user already exists")
+		return bizerr.New("userExists", "user already exists")
 	}
 	// hash, err := utils.Hash(params.Password)
 
@@ -77,7 +77,7 @@ func (c UserService) Update(ctx context.Context, params UpdateRequest) error {
 
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return bizerr.New("user not found")
+			return bizerr.New("userNotFound", "user not found")
 		}
 		return err
 	}
@@ -97,7 +97,7 @@ func (c UserService) Update(ctx context.Context, params UpdateRequest) error {
 		}
 
 		if exist {
-			return bizerr.New("phone number already exists")
+			return bizerr.New("phoneExists", "phone number already exists")
 		}
 	}
 

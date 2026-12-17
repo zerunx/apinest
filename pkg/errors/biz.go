@@ -2,8 +2,9 @@ package errors
 
 import stderrors "errors"
 
-func New(msg string) error {
+func New(key, msg string) error {
 	return &BizError{
+		Key:     key,
 		Code:    CodeFailed,
 		Message: msg,
 	}

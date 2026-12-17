@@ -27,7 +27,7 @@ func (Repo) EnsureExists(ctx context.Context, workspaceID, projectID int64) erro
 		return err
 	}
 	if !exists {
-		return bizerr.New("project not found")
+		return bizerr.New("projectNotFound", "project not found")
 	}
 	return nil
 }
@@ -42,7 +42,7 @@ func (Repo) Get(ctx context.Context, workspaceID, projectID int64) (*ent.Project
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, bizerr.New("project not found")
+			return nil, bizerr.New("projectNotFound", "project not found")
 		}
 		return nil, err
 	}

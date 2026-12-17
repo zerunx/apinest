@@ -1,6 +1,36 @@
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios'
+import { useLocale } from '@/composables/useLocale'
 import type { ApiResponse } from '@/types/install'
 import { clearAuth, getAccessToken } from '@/utils/auth-storage'
+
+const { locale, t } = useLocale()
+
+const statusErrors: Record<number, string> = {
+  400: 'invalidRequest',
+  401: 'unauthorized',
+  403: 'forbidden',
+  404: 'notFound',
+  405: 'methodNotAllowed',
+  408: 'timeout',
+  504: 'timeout',
+}
+
+function apiError(payload: Partial<ApiResponse> | undefined, status?: number, language?: unknown) {
+  const key = payload?.error_key
+  // Field validation is translated by the API using the request language.
+  const detail = payload?.message
+  if (key === 'validation' && language === locale.value && typeof detail === 'string' && detail) {
+    return new Error(detail)
+  }
+  if (key && /^[a-zA-Z]+$/.test(key)) {
+    const path = `errors.${key}`
+    const message = t(path)
+    if (message !== path) return new Error(message)
+  }
+  const code = status ?? payload?.code ?? 0
+  const fallback = statusErrors[code] ?? (code >= 500 ? 'serverError' : 'requestFailed')
+  return new Error(t(`errors.${fallback}`))
+}
 
 const http: AxiosInstance = axios.create({
   baseURL: '/api',
@@ -13,8 +43,9 @@ const http: AxiosInstance = axios.create({
 http.interceptors.request.use((config) => {
   // This client is reserved for the same-origin Nest API.
   if (config.baseURL !== '/api' || !/^\/(?![/\\])/.test(config.url ?? '')) {
-    throw new Error('无效的 API 地址')
+    throw new Error(t('errors.invalidApiUrl'))
   }
+  config.headers.set('Accept-Language', locale.value)
   const token = getAccessToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
@@ -60,7 +91,7 @@ http.interceptors.response.use(
       if (payload.code === 401) {
         expireSession(response.config.headers.Authorization)
       }
-      return Promise.reject(new Error(payload.message || '请求失败'))
+      return Promise.reject(apiError(payload))
     }
 
     return response
@@ -70,12 +101,13 @@ http.interceptors.response.use(
       expireSession(error.config?.headers?.Authorization)
     }
 
-    const message =
-      error.response?.data?.message ||
-      error.message ||
-      '网络请求失败，请检查后端服务是否已启动'
-
-    return Promise.reject(new Error(message))
+    if (!axios.isAxiosError(error) || axios.isCancel(error)) return Promise.reject(error)
+    if (error.response) {
+      const { data, status, config } = error.response
+      return Promise.reject(apiError(data, status, config.headers.get('Accept-Language')))
+    }
+    const timeout = error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT'
+    return Promise.reject(new Error(t(timeout ? 'errors.timeout' : 'errors.network')))
   },
 )
 

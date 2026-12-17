@@ -25,7 +25,7 @@ func RequireAccess(ctx context.Context, userID, workspaceID, projectID int64, ac
 		return nil, err
 	}
 	if !ok {
-		return nil, bizerr.New("no permission to access this project")
+		return nil, bizerr.New("projectAccessDenied", "no permission to access this project")
 	}
 	return access, nil
 }

@@ -13,10 +13,11 @@ import (
 )
 
 type Resp struct {
-	Code    int             `json:"code"`
-	Message string          `json:"message"`
-	Data    interface{}     `json:"data"`
-	Meta    *paginator.Meta `json:"meta,omitempty"`
+	ErrorKey string          `json:"error_key,omitempty"`
+	Code     int             `json:"code"`
+	Message  string          `json:"message"`
+	Data     interface{}     `json:"data"`
+	Meta     *paginator.Meta `json:"meta,omitempty"`
 }
 
 type Meta struct {
@@ -51,8 +52,9 @@ func Fail(c *gin.Context, err error) {
 	// business error
 	if e, ok := bizerr.IsBizError(err); ok {
 		c.JSON(http.StatusOK, Resp{
-			Code:    e.Code,
-			Message: e.Message,
+			Code:     e.Code,
+			ErrorKey: e.Key,
+			Message:  e.Message,
 		})
 		return
 	}
@@ -60,8 +62,9 @@ func Fail(c *gin.Context, err error) {
 	// param type error
 	if isRequestError(err) {
 		c.JSON(http.StatusBadRequest, Resp{
-			Code:    http.StatusBadRequest,
-			Message: err.Error(),
+			Code:     http.StatusBadRequest,
+			ErrorKey: "validation",
+			Message:  err.Error(),
 		})
 		return
 	}
@@ -88,16 +91,11 @@ func Unauthorized(c *gin.Context, msg ...string) {
 }
 
 // 403
-func Forbidden(c *gin.Context, msg ...string) {
-	message := "forbidden"
-
-	if len(msg) > 0 {
-		message = msg[0]
-	}
-
+func Forbidden(c *gin.Context, key, message string) {
 	c.JSON(http.StatusForbidden, Resp{
-		Code:    http.StatusForbidden,
-		Message: message,
+		ErrorKey: key,
+		Code:     http.StatusForbidden,
+		Message:  message,
 	})
 }
 

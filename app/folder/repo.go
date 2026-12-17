@@ -28,7 +28,7 @@ func (Repo) EnsureExists(ctx context.Context, projectID, folderID int64) error {
 		return err
 	}
 	if !exists {
-		return bizerr.New("folder not found")
+		return bizerr.New("folderNotFound", "folder not found")
 	}
 	return nil
 }
@@ -59,7 +59,7 @@ func (Repo) Get(ctx context.Context, projectID, folderID int64) (*ent.Folder, er
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, bizerr.New("folder not found")
+			return nil, bizerr.New("folderNotFound", "folder not found")
 		}
 		return nil, err
 	}

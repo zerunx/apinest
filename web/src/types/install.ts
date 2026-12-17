@@ -1,5 +1,6 @@
 export interface ApiResponse<T = unknown> {
   code: number
+  error_key?: string
   message: string
   data: T
 }

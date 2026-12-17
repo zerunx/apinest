@@ -86,13 +86,13 @@ func (Service) TransferWorkspace(ctx context.Context, workspaceID, ownerID int64
 		return err
 	}
 	if !exists {
-		return bizerr.New("target user not found")
+		return bizerr.New("targetUserNotFound", "target user not found")
 	}
 
 	ws, err := database.DB.Workspace.Get(ctx, workspaceID)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return bizerr.New("workspace not found")
+			return bizerr.New("workspaceNotFound", "workspace not found")
 		}
 		return err
 	}
@@ -129,14 +129,14 @@ func (Service) UpdateUser(ctx context.Context, operatorID, targetID int64, param
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return bizerr.New("user not found")
+			return bizerr.New("userNotFound", "user not found")
 		}
 		return err
 	}
 
 	account := strings.TrimSpace(params.Account)
 	if !accountPattern.MatchString(account) {
-		return bizerr.New("account may only contain letters, digits, and underscores")
+		return bizerr.New("invalidAccount", "account may only contain letters, digits, and underscores")
 	}
 
 	name := strings.TrimSpace(params.Name)
@@ -152,7 +152,7 @@ func (Service) UpdateUser(ctx context.Context, operatorID, targetID int64, param
 			return err
 		}
 		if exists {
-			return bizerr.New("account already exists")
+			return bizerr.New("accountExists", "account already exists")
 		}
 	}
 
@@ -165,13 +165,13 @@ func (Service) UpdateUser(ctx context.Context, operatorID, targetID int64, param
 			return err
 		}
 		if exists {
-			return bizerr.New("email is already in use")
+			return bizerr.New("emailInUse", "email is already in use")
 		}
 	}
 
 	if target.IsAdmin && !params.IsAdmin {
 		if operatorID == targetID {
-			return bizerr.New("cannot remove your own admin role")
+			return bizerr.New("cannotRevokeOwnAdmin", "cannot remove your own admin role")
 		}
 		count, err := database.DB.User.
 			Query().
@@ -181,12 +181,12 @@ func (Service) UpdateUser(ctx context.Context, operatorID, targetID int64, param
 			return err
 		}
 		if count == 0 {
-			return bizerr.New("at least one admin must remain")
+			return bizerr.New("lastAdmin", "at least one admin must remain")
 		}
 	}
 
 	if target.Status == 1 && status == 0 && operatorID == targetID {
-		return bizerr.New("cannot disable your own account")
+		return bizerr.New("cannotDisableSelf", "cannot disable your own account")
 	}
 
 	upd := database.DB.User.
@@ -211,7 +211,7 @@ func (Service) UpdateUser(ctx context.Context, operatorID, targetID int64, param
 
 func (Service) DeleteUser(ctx context.Context, operatorID, targetID int64) error {
 	if operatorID == targetID {
-		return bizerr.New("cannot delete your own account")
+		return bizerr.New("cannotDeleteSelf", "cannot delete your own account")
 	}
 
 	target, err := database.DB.User.
@@ -220,7 +220,7 @@ func (Service) DeleteUser(ctx context.Context, operatorID, targetID int64) error
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return bizerr.New("user not found")
+			return bizerr.New("userNotFound", "user not found")
 		}
 		return err
 	}
@@ -234,7 +234,7 @@ func (Service) DeleteUser(ctx context.Context, operatorID, targetID int64) error
 			return err
 		}
 		if count == 0 {
-			return bizerr.New("at least one admin must remain")
+			return bizerr.New("lastAdmin", "at least one admin must remain")
 		}
 	}
 
@@ -246,7 +246,7 @@ func (Service) DeleteUser(ctx context.Context, operatorID, targetID int64) error
 		return err
 	}
 	if owned {
-		return bizerr.New("user still owns workspaces; transfer them before deleting")
+		return bizerr.New("userOwnsWorkspaces", "user still owns workspaces; transfer them before deleting")
 	}
 
 	tx, err := database.DB.Tx(ctx)

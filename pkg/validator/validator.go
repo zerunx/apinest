@@ -11,12 +11,14 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 	"github.com/go-playground/locales/en"
+	"github.com/go-playground/locales/zh"
 	ut "github.com/go-playground/universal-translator"
 	playground "github.com/go-playground/validator/v10"
 	enTranslations "github.com/go-playground/validator/v10/translations/en"
+	zhTranslations "github.com/go-playground/validator/v10/translations/zh"
 )
 
-var trans ut.Translator
+var enTrans, zhTrans ut.Translator
 
 type RequestError struct {
 	err error
@@ -57,10 +59,13 @@ func Init() error {
 	})
 
 	enLocale := en.New()
-	uni := ut.New(enLocale, enLocale)
-	trans, _ = uni.GetTranslator("en")
-
-	return enTranslations.RegisterDefaultTranslations(v, trans)
+	uni := ut.New(enLocale, enLocale, zh.New())
+	enTrans, _ = uni.GetTranslator("en")
+	zhTrans, _ = uni.GetTranslator("zh")
+	if err := enTranslations.RegisterDefaultTranslations(v, enTrans); err != nil {
+		return err
+	}
+	return zhTranslations.RegisterDefaultTranslations(v, zhTrans)
 }
 
 func IsRequestError(err error) bool {
@@ -76,19 +81,29 @@ func NewRequestError(err error) error {
 	return &RequestError{err: err}
 }
 
-func formatError(err error) error {
+func formatError(err error, chinese bool) error {
 	if err == nil {
 		return nil
 	}
 
 	var validationErrors playground.ValidationErrors
 	if errors.As(err, &validationErrors) {
-		return NewRequestError(errors.New(formatValidationErrors(validationErrors)))
+		trans := enTrans
+		if chinese {
+			trans = zhTrans
+		}
+		return NewRequestError(errors.New(formatValidationErrors(validationErrors, trans)))
 	}
 
 	var unmarshalTypeError *json.UnmarshalTypeError
 	if errors.As(err, &unmarshalTypeError) {
 		field := unmarshalTypeError.Field
+		if chinese {
+			if field == "" {
+				field = "请求参数"
+			}
+			return NewRequestError(fmt.Errorf("%s 类型错误，应为 %s", field, unmarshalTypeError.Type))
+		}
 		if field == "" {
 			field = "Request Parameter"
 		}
@@ -98,13 +113,16 @@ func formatError(err error) error {
 
 	var syntaxError *json.SyntaxError
 	if errors.As(err, &syntaxError) {
+		if chinese {
+			return NewRequestError(errors.New("请求体 JSON 格式错误"))
+		}
 		return NewRequestError(errors.New("Request body JSON format error"))
 	}
 
 	return err
 }
 
-func formatValidationErrors(validationErrors playground.ValidationErrors) string {
+func formatValidationErrors(validationErrors playground.ValidationErrors, trans ut.Translator) string {
 
 	messages := make([]string, 0, len(validationErrors))
 	for _, fieldError := range validationErrors {
@@ -130,7 +148,7 @@ func Bind(c *gin.Context, obj interface{}) error {
 	}
 
 	if err != nil {
-		return formatError(err)
+		return formatError(err, strings.HasPrefix(strings.ToLower(c.GetHeader("Accept-Language")), "zh"))
 	}
 
 	return nil

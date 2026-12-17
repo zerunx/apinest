@@ -35,7 +35,7 @@ func (Repo) EnsureExists(ctx context.Context, projectID, interfaceID int64) erro
 		return err
 	}
 	if !exists {
-		return bizerr.New("interface not found")
+		return bizerr.New("interfaceNotFound", "interface not found")
 	}
 	return nil
 }
