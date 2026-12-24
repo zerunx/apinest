@@ -69,6 +69,7 @@ pub fn run() {
             import_grpc_proto,
             invoke_grpc,
             export_apinest,
+            preview_import,
             import_apinest,
             save_json_file,
             reorder_local_interfaces,

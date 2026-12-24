@@ -63,6 +63,7 @@
                 {{ t('tree.addSubFolder') }}
               </button>
               <span class="row-menu-sep" aria-hidden="true" />
+              <button type="button" @click="emitAction('import')">{{ t('tree.importFolder') }}</button>
               <button type="button" @click="emitAction('export')">{{ t('tree.exportFolder') }}</button>
               <span class="row-menu-sep" aria-hidden="true" />
               <button type="button" @click="emitAction('settings')">{{ t('tree.folderSettings') }}</button>
@@ -169,7 +170,7 @@ export type TreeAction =
       type: 'folder'
       id: number
       name: string
-      action: 'add-api' | 'add-subfolder' | 'export' | 'settings' | 'rename' | 'delete'
+      action: 'add-api' | 'add-subfolder' | 'import' | 'export' | 'settings' | 'rename' | 'delete'
       anchor?: DialogAnchor | null
     }
   | {
@@ -558,6 +559,7 @@ function emitAction(action: TreeAction['action']) {
       action: action as
         | 'add-api'
         | 'add-subfolder'
+        | 'import'
         | 'export'
         | 'settings'
         | 'rename'

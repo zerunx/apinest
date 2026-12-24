@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
+import RequestBodyRawEditor from './RequestBodyRawEditor.vue'
+import { shortMethodLabel } from '../utils/http-method'
 import { useI18n } from '../i18n'
 import { useOverlayDismiss } from '../composables/useOverlayDismiss'
 import { useToast } from '../composables/useToast'
@@ -8,34 +11,64 @@ import { IMPORT_SOURCES } from '../utils/import-sources'
 const { t } = useI18n()
 const { showToast } = useToast()
 
+const props = defineProps<{ intoFolder: boolean }>()
 const open = defineModel<boolean>('open', { default: false })
 
 const emit = defineEmits<{
-  submit: [payload: { source: string; document: unknown; filename: string }]
+  submit: [payload: { source: string; document: unknown; count: number }]
 }>()
 
 const step = ref<1 | 2>(1)
 const sourceId = ref('apinest')
 const file = ref<File | null>(null)
-const parsed = ref<unknown>(null)
+const mode = ref<'file' | 'paste'>('file')
+const pasted = ref('')
+const fileText = ref('')
+const raw = computed(() => mode.value === 'file' ? fileText.value : pasted.value)
+type PreviewApi = { name: string; method: string; url: string }
+const preview = ref<PreviewApi[]>([])
+const count = computed(() => preview.value.length)
+const rawEditor = ref<InstanceType<typeof RequestBodyRawEditor> | null>(null)
+const checking = ref(false)
+let readId = 0
+let revision = 0
+
+const parsed = computed(() => {
+  try {
+    const document = JSON.parse(raw.value.trim())
+    return document && typeof document === 'object' ? document : null
+  } catch {
+    return null
+  }
+})
+
+watch([raw, mode, sourceId, open], () => {
+  revision++
+  checking.value = false
+  preview.value = []
+  step.value = 1
+})
 const dragging = ref(false)
 const submitting = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 
 const selectedSource = computed(() => IMPORT_SOURCES.find((item) => item.id === sourceId.value))
-const canNext = computed(() => !!selectedSource.value?.enabled && !!parsed.value)
+const canNext = computed(() => !!selectedSource.value?.enabled && parsed.value != null && !checking.value)
 
 const { onOverlayMouseDown, onOverlayMouseUp } = useOverlayDismiss(open, () => {
-  open.value = false
+  if (!submitting.value) open.value = false
 }, { escape: true })
 
-watch(open, (next) => {
-  if (!next) return
+watch(open, () => {
   step.value = 1
   sourceId.value = 'apinest'
   file.value = null
-  parsed.value = null
-  submitting.value = false
+  readId++
+  fileText.value = ''
+  pasted.value = ''
+  dragging.value = false
+  mode.value = 'file'
+  if (open.value) submitting.value = false
 })
 
 function pickSource(id: string, enabled: boolean) {
@@ -51,14 +84,19 @@ function openFilePicker() {
 }
 
 async function readFile(next: File) {
-  const text = await next.text()
-  try {
-    parsed.value = JSON.parse(text)
-  } catch {
-    showToast(t('importExport.invalidJson'), 1800, 'error')
-    return
-  }
+  const id = ++readId
   file.value = next
+  fileText.value = ''
+  try {
+    const text = await next.text()
+    if (id !== readId) return
+    fileText.value = text
+    if (mode.value === 'file' && !parsed.value) {
+      showToast(t(text.trim() ? 'importExport.invalidJson' : 'importExport.readFailed'), 2200, 'error')
+    }
+  } catch {
+    if (id === readId) showToast(t('importExport.readFailed'), 2200, 'error')
+  }
 }
 
 async function onFileChange(event: Event) {
@@ -74,20 +112,33 @@ async function onDrop(event: DragEvent) {
   if (next) await readFile(next)
 }
 
-function goNext() {
-  if (!canNext.value) {
-    showToast(t('importExport.needFile'), 1500, 'warning')
-    return
+async function goNext() {
+  if (!canNext.value) return
+  const current = revision
+  checking.value = true
+  try {
+    const items = await invoke<PreviewApi[]>('preview_import', {
+      source: sourceId.value,
+      document: parsed.value,
+    })
+    if (revision !== current) return
+    preview.value = items
+    step.value = 2
+  } catch {
+    if (revision === current) {
+      showToast(t('importExport.unsupported', { name: selectedSource.value?.name ?? '' }), 2600, 'error')
+    }
+  } finally {
+    if (revision === current) checking.value = false
   }
-  step.value = 2
 }
 
 function startImport() {
-  if (!parsed.value || !selectedSource.value?.enabled || submitting.value) return
+  if (!canNext.value || submitting.value) return
   emit('submit', {
-    source: selectedSource.value.id,
+    source: sourceId.value,
     document: parsed.value,
-    filename: file.value?.name ?? 'import.json',
+    count: count.value,
   })
 }
 
@@ -109,7 +160,8 @@ defineExpose({ setSubmitting })
       <div class="dialog" role="dialog" aria-modal="true" @click.stop>
         <div class="dialog-head">
           <h3>{{ t('importExport.title') }}</h3>
-          <button type="button" class="close-btn" :title="t('common.close')" @click="open = false">
+          <span class="import-note">{{ t(props.intoFolder ? 'importExport.flatten' : 'importExport.hint') }}</span>
+          <button type="button" class="close-btn" :title="t('common.close')" :disabled="submitting" @click="open = false">
             ×
           </button>
         </div>
@@ -142,9 +194,28 @@ defineExpose({ setSubmitting })
             </button>
           </div>
 
-          <p class="hint">{{ t('importExport.hint') }}</p>
-
+          <div class="input-modes">
+            <button type="button" class="input-tab" :aria-pressed="mode === 'file'" @click="mode = 'file'">
+              {{ t('importExport.upload') }}
+            </button>
+            <button type="button" class="input-tab" :aria-pressed="mode === 'paste'" @click="mode = 'paste'">
+              {{ t('importExport.paste') }}
+            </button>
+            <button v-if="mode === 'paste'" type="button" class="format"
+              :disabled="!parsed" @click="rawEditor?.formatContent()">
+              {{ t('request.rawFormat') }}
+            </button>
+          </div>
+          <RequestBodyRawEditor
+            v-if="mode === 'paste'"
+            ref="rawEditor"
+            v-model="pasted"
+            class="json-input"
+            content-type="JSON"
+            :placeholder="t('importExport.placeholder')"
+          />
           <div
+            v-else
             class="drop"
             :class="{ dragging }"
             @click="openFilePicker"
@@ -170,19 +241,28 @@ defineExpose({ setSubmitting })
         </template>
 
         <div v-else class="rules">
-          <p>{{ t('importExport.ruleAppend') }}</p>
-          <p v-if="file" class="muted">{{ file.name }}</p>
+          <div class="preview-heading">
+            <span>{{ t('importExport.count', { count }) }}</span>
+            <span v-if="mode === 'file'" class="filename" :title="file?.name">{{ file?.name }}</span>
+          </div>
+          <ul v-if="count" class="api-list" tabindex="0" :aria-label="t('importExport.stepRules')">
+            <li v-for="(api, index) in preview" :key="index">
+              <span class="method" :class="api.method.toLowerCase()">{{ shortMethodLabel(api.method) }}</span>
+              <span :title="api.name">{{ api.name || t('importExport.unnamed') }}</span>
+              <span class="api-url" :title="api.url">{{ api.url }}</span>
+            </li>
+          </ul>
         </div>
 
         <div class="actions">
-          <button type="button" class="btn" @click="open = false">{{ t('common.cancel') }}</button>
-          <button v-if="step === 2" type="button" class="btn" @click="step = 1">
+          <button type="button" class="btn" :disabled="submitting" @click="open = false">{{ t('common.cancel') }}</button>
+          <button v-if="step === 2" type="button" class="btn" :disabled="submitting" @click="step = 1">
             {{ t('importExport.prev') }}
           </button>
-          <button v-if="step === 1" type="button" class="btn btn-primary" :disabled="!canNext" @click="goNext">
+          <button v-if="step === 1" type="button" class="btn btn-primary" :disabled="!canNext" :title="raw.trim() && !parsed ? t('importExport.invalidJson') : undefined" @click="goNext">
             {{ t('importExport.next') }}
           </button>
-          <button v-else type="button" class="btn btn-primary" :disabled="submitting" @click="startImport">
+          <button v-else type="button" class="btn btn-primary" :disabled="submitting || (!count && props.intoFolder)" @click="startImport">
             {{ t('importExport.start') }}
           </button>
         </div>
@@ -198,13 +278,14 @@ defineExpose({ setSubmitting })
   z-index: 1200;
   background: rgba(0, 0, 0, 0.5);
   display: grid;
-  place-items: center;
-  padding: 24px;
+  --dialog-top: max(5vh, 50vh - 300px);
+  place-items: start center;
+  padding: var(--dialog-top) 24px 5vh;
 }
 
 .dialog {
   width: min(760px, 96vw);
-  max-height: min(720px, 90vh);
+  max-height: min(720px, 95vh - var(--dialog-top));
   overflow: auto;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -216,7 +297,7 @@ defineExpose({ setSubmitting })
 .dialog-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 16px;
 }
 
@@ -224,6 +305,16 @@ defineExpose({ setSubmitting })
   margin: 0;
   font-size: 16px;
   font-weight: 600;
+}
+
+.import-note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+  font-size: 12px;
 }
 
 .close-btn {
@@ -329,18 +420,14 @@ defineExpose({ setSubmitting })
   flex-shrink: 0;
 }
 
-.hint {
-  margin: 14px 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  line-height: 1.5;
+.drop,
+.json-input {
+  height: clamp(170px, 26vh, 260px);
 }
 
 .drop {
-  min-height: 150px;
+  overflow-wrap: anywhere;
+  overflow: auto;
   border: 1px dashed var(--color-border);
   border-radius: 10px;
   display: flex;
@@ -358,14 +445,110 @@ defineExpose({ setSubmitting })
   color: var(--color-text);
 }
 
+.input-modes {
+  display: flex;
+  margin-top: 14px;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.input-tab, .format {
+  padding: 6px 2px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.input-tab {
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+}
+
+.input-tab[aria-pressed="true"] {
+  border-color: var(--color-primary);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.input-tab:hover, .format:hover:enabled {
+  color: var(--color-text);
+}
+
+.format {
+  margin-left: auto;
+}
+
+.format:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.json-input {
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
 .file-input {
   display: none;
 }
 
-.rules {
-  min-height: 150px;
-  padding: 8px 2px;
-  line-height: 1.7;
+.preview-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+
+.filename, .api-url {
+  color: var(--color-text-secondary);
+  font-weight: 400;
+}
+
+.filename {
+  max-width: 55%;
+}
+
+.api-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(38vh, 340px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.api-list li {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+}
+
+.api-list li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.api-list li:hover {
+  background: var(--color-hover);
+}
+
+.api-list span, .filename {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.api-url {
+  font: 12px var(--font-mono);
 }
 
 .actions {

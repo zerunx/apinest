@@ -355,7 +355,7 @@ function normalizeHttpVersion(raw: string | null | undefined): HttpVersion {
   if (raw === 'http1.1') return 'http1.1'
   return 'auto'
 }
-const appVersion = '0.5.0'
+const appVersion = '0.5.1'
 const platformLabel = ref('—')
 const archLabel = ref('—')
 const busy = computed(

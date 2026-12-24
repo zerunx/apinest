@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::State;
@@ -13,6 +13,8 @@ use crate::grpc::store::{attach_grpc_rpcs, replace_grpc_rpcs_from_detail};
 pub struct ImportApiResult {
     pub folders: i64,
     pub apis: i64,
+    pub skipped: i64,
+    pub replaced: Vec<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -26,8 +28,20 @@ pub struct ExportApisArgs {
 pub struct ImportApisArgs {
     pub workspace_id: i64,
     pub project_id: i64,
+    pub folder_id: Option<i64>,
+    #[serde(default)]
+    pub conflict: Conflict,
     pub source: String,
     pub document: Value,
+}
+
+#[derive(Debug, Default, Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Conflict {
+    #[default]
+    Keep,
+    Skip,
+    Overwrite,
 }
 
 #[derive(Debug, Deserialize)]
@@ -39,7 +53,15 @@ pub struct SaveJsonFileArgs {
 #[tauri::command]
 pub fn export_apinest(db: State<'_, Db>, args: ExportApisArgs) -> AppResult<Value> {
     let server_id = current_server_id(&db)?;
-    db.with_conn(|conn| export_local(conn, server_id, args.workspace_id, args.project_id, args.folder_id))
+    db.with_conn(|conn| {
+        export_local(
+            conn,
+            server_id,
+            args.workspace_id,
+            args.project_id,
+            args.folder_id,
+        )
+    })
 }
 
 #[tauri::command]
@@ -80,22 +102,8 @@ pub async fn save_json_file(app: tauri::AppHandle, args: SaveJsonFileArgs) -> Ap
 
 #[tauri::command]
 pub fn import_apinest(db: State<'_, Db>, args: ImportApisArgs) -> AppResult<ImportApiResult> {
-    let source = args.source.trim().to_lowercase();
-    match source.as_str() {
-        "apinest" | "postman" | "openapi" | "apipost" | "eolink" | "apifox" | "yapi" => {}
-        _ => return Err(AppError::msg("该导入格式暂未支持")),
-    }
     let server_id = current_server_id(&db)?;
-
-    let document = match source.as_str() {
-        "postman" => super::postman::convert_postman_collection(&args.document)?,
-        "openapi" => super::openapi::convert_openapi_document(&args.document)?,
-        "apipost" => super::apipost::convert_apipost_document(&args.document)?,
-        "eolink" => super::eolink::convert_eolink_document(&args.document)?,
-        "apifox" => super::apifox::convert_apifox_document(&args.document)?,
-        "yapi" => super::yapi::convert_yapi_document(&args.document)?,
-        _ => args.document,
-    };
+    let document = convert_import(&args.source, args.document)?;
     db.with_conn(|conn| {
         import_local(
             conn,
@@ -103,8 +111,76 @@ pub fn import_apinest(db: State<'_, Db>, args: ImportApisArgs) -> AppResult<Impo
             args.workspace_id,
             args.project_id,
             &document,
+            args.folder_id,
+            args.conflict,
         )
     })
+}
+
+fn convert_import(source: &str, document: Value) -> AppResult<Value> {
+    let source = source.trim().to_lowercase();
+    match source.as_str() {
+        "apinest" | "postman" | "openapi" | "apipost" | "eolink" | "apifox" | "yapi" => {}
+        _ => return Err(AppError::msg("该导入格式暂未支持")),
+    }
+
+    let document = match source.as_str() {
+        "postman" => super::postman::convert_postman_collection(&document)?,
+        "openapi" => super::openapi::convert_openapi_document(&document)?,
+        "apipost" => super::apipost::convert_apipost_document(&document)?,
+        "eolink" => super::eolink::convert_eolink_document(&document)?,
+        "apifox" => super::apifox::convert_apifox_document(&document)?,
+        "yapi" => super::yapi::convert_yapi_document(&document)?,
+        _ => document,
+    };
+    Ok(document)
+}
+
+#[derive(serde::Serialize)]
+pub struct ImportPreview {
+    name: String,
+    method: String,
+    url: String,
+}
+
+#[tauri::command]
+pub fn preview_import(source: String, document: Value) -> AppResult<Vec<ImportPreview>> {
+    let converted = convert_import(&source, document)?;
+    let mut apis = Vec::new();
+    collect_apis(import_tree(&converted)?, &mut apis)?;
+    Ok(apis
+        .into_iter()
+        .map(|api| ImportPreview {
+            name: api["name"].as_str().unwrap_or_default().trim().to_owned(),
+            method: api["method"].as_str().unwrap_or("GET").to_uppercase(),
+            url: api["url"].as_str().unwrap_or_default().to_owned(),
+        })
+        .collect())
+}
+
+fn collect_apis<'a>(nodes: &'a [Value], apis: &mut Vec<&'a Value>) -> AppResult<()> {
+    for node in nodes {
+        match node["type"]
+            .as_str()
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "api" => apis.push(node),
+            "folder" => {
+                if let Some(children) = node.get("children") {
+                    collect_apis(
+                        children
+                            .as_array()
+                            .ok_or_else(|| AppError::msg("invalid children"))?,
+                        apis,
+                    )?;
+                }
+            }
+            _ => return Err(AppError::msg("invalid node")),
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn export_local(
@@ -236,7 +312,14 @@ fn build_local_tree(
             continue;
         }
         nodes.push(local_api_node(
-            conn, server_id, *id, name, method, url, *status, payload.as_deref(),
+            conn,
+            server_id,
+            *id,
+            name,
+            method,
+            url,
+            *status,
+            payload.as_deref(),
         )?);
     }
     Ok(nodes)
@@ -252,7 +335,8 @@ fn local_api_node(
     status: i64,
     payload: Option<&str>,
 ) -> AppResult<Value> {
-    let raw = payload.ok_or_else(|| AppError::msg(format!("接口 {name} 缺少本地详情，请先手动同步下载")))?;
+    let raw = payload
+        .ok_or_else(|| AppError::msg(format!("接口 {name} 缺少本地详情，请先手动同步下载")))?;
     let mut detail: Value = serde_json::from_str(raw)?;
     attach_grpc_rpcs(conn, server_id, interface_id, &mut detail);
     let grpc = detail.get("grpc").cloned();
@@ -285,13 +369,7 @@ fn local_api_node(
     Ok(node)
 }
 
-fn import_local(
-    conn: &Connection,
-    server_id: i64,
-    workspace_id: i64,
-    project_id: i64,
-    document: &Value,
-) -> AppResult<ImportApiResult> {
+fn import_tree(document: &Value) -> AppResult<&[Value]> {
     let format = document
         .get("format")
         .and_then(|v| v.as_str())
@@ -299,29 +377,74 @@ fn import_local(
     if !format.eq_ignore_ascii_case("apinest") {
         return Err(AppError::msg("不是 ApiNest 导出文件"));
     }
-    let version = document.get("version").and_then(|v| v.as_i64()).unwrap_or(0);
+    let version = document
+        .get("version")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
     if version != 1 {
         return Err(AppError::msg("不支持的导出版本"));
     }
-    let tree = document
-        .get("tree")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
+    document["tree"]
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or_else(|| AppError::msg("invalid tree"))
+}
 
+fn import_local(
+    conn: &Connection,
+    server_id: i64,
+    workspace_id: i64,
+    project_id: i64,
+    document: &Value,
+    folder_id: Option<i64>,
+    conflict: Conflict,
+) -> AppResult<ImportApiResult> {
+    let tree = import_tree(document)?;
     let tx = conn.unchecked_transaction()?;
-    let mut result = ImportApiResult { folders: 0, apis: 0 };
-    let mut folder_sort = next_folder_sort(&tx, server_id, project_id, 0)?;
-    import_nodes(
-        &tx,
-        server_id,
-        workspace_id,
-        project_id,
-        0,
-        &tree,
-        &mut folder_sort,
-        &mut result,
-    )?;
+    let mut result = ImportApiResult {
+        folders: 0,
+        apis: 0,
+        skipped: 0,
+        replaced: Vec::new(),
+    };
+    if let Some(id) = folder_id {
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM folders WHERE server_id=?1 AND workspace_id=?2 AND project_id=?3 AND id=?4)",
+            params![server_id, workspace_id, project_id, id], |r| r.get(0),
+        )?;
+        if !exists || id == 0 {
+            return Err(AppError::msg("missing_folder"));
+        }
+        let mut apis = Vec::new();
+        collect_apis(tree, &mut apis)?;
+        let mut sort = next_api_sort(&tx, server_id, project_id, id)?;
+        for node in apis {
+            insert_local_api(
+                &tx,
+                server_id,
+                workspace_id,
+                project_id,
+                id,
+                &mut sort,
+                node,
+                conflict,
+                &mut result,
+            )?;
+        }
+    } else {
+        let mut folder_sort = next_folder_sort(&tx, server_id, project_id, 0)?;
+        import_nodes(
+            &tx,
+            server_id,
+            workspace_id,
+            project_id,
+            0,
+            tree,
+            &mut folder_sort,
+            conflict,
+            &mut result,
+        )?;
+    }
     tx.commit()?;
     Ok(result)
 }
@@ -334,6 +457,7 @@ fn import_nodes(
     parent_id: i64,
     nodes: &[Value],
     folder_sort: &mut i64,
+    conflict: Conflict,
     result: &mut ImportApiResult,
 ) -> AppResult<()> {
     let mut api_sort = next_api_sort(conn, server_id, project_id, parent_id)?;
@@ -380,6 +504,7 @@ fn import_nodes(
                 id,
                 &children,
                 &mut child_sort,
+                conflict,
                 result,
             )?;
         } else if kind == "api" {
@@ -392,11 +517,11 @@ fn import_nodes(
                     workspace_id,
                     project_id,
                     parent_id,
-                    api_sort,
+                    &mut api_sort,
                     node,
+                    conflict,
+                    result,
                 )?;
-                api_sort += 1;
-                result.apis += 1;
             }
         }
     }
@@ -431,11 +556,11 @@ fn import_nodes(
             workspace_id,
             project_id,
             folder_id,
-            child_sort,
+            &mut child_sort,
             &node,
+            conflict,
+            result,
         )?;
-        child_sort += 1;
-        result.apis += 1;
     }
     Ok(())
 }
@@ -446,15 +571,21 @@ fn insert_local_api(
     workspace_id: i64,
     project_id: i64,
     folder_id: i64,
-    sort_order: i64,
+    sort_order: &mut i64,
     node: &Value,
+    conflict: Conflict,
+    result: &mut ImportApiResult,
 ) -> AppResult<()> {
     let name = node
         .get("name")
         .and_then(|v| v.as_str())
         .unwrap_or("未命名接口")
         .trim();
-    let name = if name.is_empty() { "未命名接口" } else { name };
+    let name = if name.is_empty() {
+        "未命名接口"
+    } else {
+        name
+    };
     let method = node
         .get("method")
         .and_then(|v| v.as_str())
@@ -462,25 +593,44 @@ fn insert_local_api(
         .to_uppercase();
     let url = node.get("url").and_then(|v| v.as_str()).unwrap_or("");
     let status = node.get("status").and_then(|v| v.as_i64()).unwrap_or(1);
-    let id = next_local_id(conn)?;
+    let existing = if conflict == Conflict::Keep {
+        None
+    } else {
+        conn.query_row(
+            "SELECT id FROM interfaces WHERE server_id=?1 AND workspace_id=?2 AND project_id=?3
+             AND folder_id=?4 AND name=?5 ORDER BY sort_order, id LIMIT 1",
+            params![server_id, workspace_id, project_id, folder_id, name],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()?
+    };
     let now = now_iso();
-    conn.execute(
-        "INSERT INTO interfaces(id, server_id, workspace_id, project_id, folder_id, name, method, url, status, sort_order, synced_at, is_local)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1)",
-        params![
-            id,
-            server_id,
-            workspace_id,
-            project_id,
-            folder_id,
-            name,
-            method,
-            url,
-            status,
-            sort_order,
-            now
-        ],
-    )?;
+    let id = match existing {
+        Some(_) if conflict == Conflict::Skip => {
+            result.skipped += 1;
+            return Ok(());
+        }
+        Some(id) => {
+            conn.execute(
+                "UPDATE interfaces SET method=?1, url=?2, status=?3, synced_at=?4, is_local=1
+                 WHERE server_id=?5 AND id=?6",
+                params![method, url, status, now, server_id, id],
+            )?;
+            result.replaced.push(id);
+            id
+        }
+        None => {
+            let id = next_local_id(conn)?;
+            conn.execute(
+                "INSERT INTO interfaces(id, server_id, workspace_id, project_id, folder_id, name, method, url, status, sort_order, synced_at, is_local)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1)",
+                params![id, server_id, workspace_id, project_id, folder_id, name, method, url, status, *sort_order, now],
+            )?;
+            *sort_order += 1;
+            id
+        }
+    };
+    result.apis += 1;
     let mut detail = node.clone();
     if let Some(obj) = detail.as_object_mut() {
         obj.insert("id".into(), json!(id));
@@ -494,14 +644,20 @@ fn insert_local_api(
     let detail_str = serde_json::to_string(&detail)?;
     conn.execute(
         "INSERT INTO interface_details(server_id, interface_id, payload_json, synced_at)
-         VALUES(?1, ?2, ?3, ?4)",
+         VALUES(?1, ?2, ?3, ?4)
+         ON CONFLICT(server_id, interface_id) DO UPDATE SET payload_json=excluded.payload_json, synced_at=excluded.synced_at",
         params![server_id, id, detail_str, now],
     )?;
     replace_grpc_rpcs_from_detail(conn, server_id, id, &detail)?;
     Ok(())
 }
 
-fn next_folder_sort(conn: &Connection, server_id: i64, project_id: i64, parent_id: i64) -> AppResult<i64> {
+fn next_folder_sort(
+    conn: &Connection,
+    server_id: i64,
+    project_id: i64,
+    parent_id: i64,
+) -> AppResult<i64> {
     let max: i64 = conn.query_row(
         "SELECT IFNULL(MAX(sort_order), -1) FROM folders
          WHERE server_id = ?1 AND project_id = ?2 AND parent_id = ?3",
@@ -511,7 +667,12 @@ fn next_folder_sort(conn: &Connection, server_id: i64, project_id: i64, parent_i
     Ok(max + 1)
 }
 
-fn next_api_sort(conn: &Connection, server_id: i64, project_id: i64, folder_id: i64) -> AppResult<i64> {
+fn next_api_sort(
+    conn: &Connection,
+    server_id: i64,
+    project_id: i64,
+    folder_id: i64,
+) -> AppResult<i64> {
     let max: i64 = conn.query_row(
         "SELECT IFNULL(MAX(sort_order), -1) FROM interfaces
          WHERE server_id = ?1 AND project_id = ?2 AND folder_id = ?3",
@@ -571,7 +732,7 @@ fn offline_round_trip_in_synced_project() -> AppResult<()> {
             {"type": "folder", "name": "Other", "children": []}
         ]
     });
-    let result = import_local(&conn, 1, 2, 3, &doc)?;
+    let result = import_local(&conn, 1, 2, 3, &doc, None, Conflict::Keep)?;
     assert_eq!((result.folders, result.apis), (2, 1));
     let folder: i64 = conn.query_row(
         "SELECT folder_id FROM interfaces WHERE is_local = 1 AND id < 0",
@@ -587,5 +748,56 @@ fn offline_round_trip_in_synced_project() -> AppResult<()> {
     assert_eq!(api["protocol"], "http");
     conn.execute("DELETE FROM interface_details", [])?;
     assert!(export_local(&conn, 1, 2, 3, None).is_err());
+    Ok(())
+}
+
+#[test]
+fn flatten_into_existing_folder() -> AppResult<()> {
+    let conn = Connection::open_in_memory()?;
+    conn.execute_batch(include_str!("../db/schema.sql"))?;
+    conn.execute_batch(
+        "INSERT INTO projects(id, server_id, workspace_id, name, synced_at, is_local)
+         VALUES (3, 1, 2, 'Project', '', 0);
+         INSERT INTO folders(id, server_id, workspace_id, project_id, parent_id, name, sort_order, synced_at, is_local)
+         VALUES (-10, 1, 2, 3, 0, 'Target', 0, '', 1);",
+    )?;
+    let mut doc = json!({"format":"apinest","version":1,"tree":[
+        {"type":"folder","name":"Parent","children":[
+            {"type":"folder","name":"Child","children":[{"type":"api","name":"A","url":"/a"}]},
+            {"type":"api","name":"B","url":"/b"}
+        ]},
+        {"type":"api","name":"C","url":"/c"}
+    ]});
+    let preview = preview_import("apinest".into(), doc.clone())?;
+    assert_eq!(preview.len(), 3);
+    assert_eq!(preview[0].name, "A");
+    assert_eq!(preview[1].method, "GET");
+    assert_eq!(preview[2].url, "/c");
+    assert!(import_local(&conn, 1, 2, 4, &doc, Some(-10), Conflict::Keep).is_err());
+    let run = |doc: &Value, conflict| import_local(&conn, 1, 2, 3, doc, Some(-10), conflict);
+    let first = run(&doc, Conflict::Keep)?;
+    assert_eq!((first.folders, first.apis), (0, 3));
+    let skipped = run(&doc, Conflict::Skip)?;
+    assert_eq!((skipped.apis, skipped.skipped), (0, 3));
+    doc["tree"][1]["url"] = json!("/new");
+    let updated = run(&doc, Conflict::Overwrite)?;
+    assert_eq!(updated.replaced.len(), 3);
+    run(&doc, Conflict::Keep)?;
+    let exported = export_local(&conn, 1, 2, 3, None)?;
+    assert_eq!(exported["tree"].as_array().unwrap().len(), 1);
+    let nodes = exported["tree"][0]["children"].as_array().unwrap();
+    assert_eq!(nodes.len(), 6);
+    assert_eq!(nodes[0]["name"], "A");
+    assert_eq!(nodes[2]["url"], "/new");
+
+    conn.execute_batch(
+        "CREATE TRIGGER reject_b BEFORE INSERT ON interfaces WHEN NEW.name='B'
+         BEGIN SELECT RAISE(ABORT, 'test failure'); END;",
+    )?;
+    assert!(run(&doc, Conflict::Keep).is_err());
+    assert_eq!(
+        export_local(&conn, 1, 2, 3, None)?["tree"],
+        exported["tree"]
+    );
     Ok(())
 }

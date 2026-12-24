@@ -32,7 +32,7 @@
           :export-label="t('importExport.export')"
           @add-api="openCreateApi(0)"
           @add-folder="openCreateFolder(0, $event, t('tree.addFolder'))"
-          @import="openImportDialog"
+          @import="openImportDialog()"
           @export="exportCurrentProject"
         />
       </div>
@@ -235,6 +235,7 @@
     />
     <ImportApiDialog
       ref="importDialogRef"
+      :into-folder="importFolderId != null"
       v-model:open="importDialogOpen"
       @submit="onImportSubmit"
     />
@@ -463,6 +464,7 @@ const dialogAnchor = ref<DialogAnchor | null>(null)
 const editorInitial = ref<Record<string, unknown> | null>(null)
 const editorKey = ref(0)
 const editorRef = ref<InstanceType<typeof InterfaceEditor> | null>(null)
+const importFolderId = ref<number | null>(null)
 const importDialogOpen = ref(false)
 const importDialogRef = ref<{ setSubmitting: (value: boolean) => void } | null>(null)
 
@@ -1431,11 +1433,12 @@ function currentProjectName() {
   return projects.value.find((item) => item.id === projectId.value)?.name || 'apinest'
 }
 
-function openImportDialog() {
+function openImportDialog(folderId?: number) {
   if (!workspaceId.value || !projectId.value) {
     showToast(t('importExport.needProject'), 1500, 'warning')
     return
   }
+  importFolderId.value = folderId ?? null
   importDialogOpen.value = true
 }
 
@@ -1471,34 +1474,38 @@ async function runExport(folderId?: number, folderName?: string) {
       showToast(t('importExport.exportSuccess'), 1500, 'success')
     }
   } catch (e) {
-    showToast(String(e), 1800, 'error')
+    showToast(t('importExport.exportFailed'), 1800, 'error')
   }
 }
 
-async function onImportSubmit(payload: { source: string; document: unknown }) {
+async function onImportSubmit(payload: { source: string; document: unknown; count: number }) {
   if (!workspaceId.value || !projectId.value) {
     showToast(t('importExport.needProject'), 1500, 'warning')
     return
   }
   importDialogRef.value?.setSubmitting(true)
   try {
+    const target = importFolderId.value
     const result = await invoke<{ folders: number; apis: number }>('import_apinest', {
       args: {
         workspace_id: workspaceId.value,
         project_id: projectId.value,
+        folder_id: target,
         source: payload.source,
         document: payload.document,
       },
     })
-    await reloadTree()
     importDialogOpen.value = false
+    await reloadTree()
+    if (target) applyExpandedPath(findFolderPathToFolder(tree.value, target) ?? [target])
     showToast(
       t('importExport.importSuccess', { folders: result.folders, apis: result.apis }),
       1800,
       'success',
     )
   } catch (e) {
-    showToast(String(e), 1800, 'error')
+    showToast(String(e) === 'missing_folder' ? t('importExport.missingFolder') :
+      t('importExport.importFailed', { count: payload.count }), 3000, 'error')
   } finally {
     importDialogRef.value?.setSubmitting(false)
   }
@@ -1513,6 +1520,10 @@ async function onTreeAction(action: TreeAction) {
     }
     if (action.action === 'add-subfolder') {
       openCreateFolder(action.id)
+      return
+    }
+    if (action.action === 'import') {
+      openImportDialog(action.id)
       return
     }
     if (action.action === 'export') {
