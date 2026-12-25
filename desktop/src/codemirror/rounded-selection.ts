@@ -46,7 +46,8 @@ function withLineHeight(view: EditorView, pos: number, rect: SelRect): SelRect {
  *  that block can be a few pixels taller than N rows and shows up as extra
  *  height under the last wrap while dragging. */
 function snapToVisualRow(rect: SelRect, lineTop: number, rowHeight: number): SelRect {
-  const idx = Math.max(0, Math.round((rect.top + rect.height / 2 - lineTop) / rowHeight))
+  // The midpoint belongs to the row containing it, even in the row's lower half.
+  const idx = Math.max(0, Math.floor((rect.top + rect.height / 2 - lineTop) / rowHeight))
   return { ...rect, top: lineTop + idx * rowHeight, height: rowHeight }
 }
 
